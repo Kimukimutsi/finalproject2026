@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PickleSTRIKE | Log In</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65" crossorigin="anonymous">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="loginstyle.css">
+</head>
+
+<body class="d-flex flex-column min-vh-100">
+
+    <!--Navigation Bar-->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top">
+        <div class="container">
+            <a class="navbar-brand fw-bold" href="home.html">PickleSTRIKE</a>
+
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <!--Navigation bar content-->
+
+            <div class="collapse navbar-collapse" id="mainNav">
+                <ul class="navbar-nav ms-auto align-items-lg-center gap-2">
+                    <li class="nav-item">
+
+                        <!--Direct button/link back to the Home page -->
+                        <a class="btn btn-outline-light btn-sm px-3" href="home.html">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <!-- Log In is now the active page indicator -->
+                        <a class="nav-link active" aria-current="page" href="login.html">Log In</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Log In page content -->
+    <main class="container-fluid p-0 flex-grow-1 d-flex">
+        <div class="row g-0 w-100">
+
+            <!-- LEFT HALF: Log In Form Column -->
+            <div class="col-lg-6 d-flex align-items-center justify-content-center p-4 p-md-5 bg-white">
+                <div class="w-100 login-form-box">
+                    <p class="text-uppercase fw-semibold small text-success mb-1">Welcome Back</p>
+                    <h2 class="fw-bold mb-2">Log In to PickleSTRIKE</h2>
+                    <p class="text-muted small mb-4">Access your court bookings, open play sessions, or venue dashboard.</p>
+
+                    <form action="loginprocess.php" method="POST">
+                        <div class="mb-3">
+                            <label for="emaillogin" class="form-label">Email address</label>
+                            <input type="email" name="email" class="form-control" id="emaillogin" aria-describedby="emailHelp" placeholder="Enter email" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="passwordlogin" class="form-label">Password</label>
+                            <input type="password" name="password" class="form-control" id="passwordlogin" placeholder="Password" required>
+                        </div>
+
+                        <div class="mb-4 form-check">
+                            <input type="checkbox" name="remember" class="form-check-input" id="exampleCheck1">
+                            <label class="form-check-label" for="exampleCheck1">Remember me</label>
+                        </div>
+
+                        <!-- Log in button -->
+                        <div class="d-grid mb-4">
+                            <button type="submit" class="btn btn-success btn-lg">Log In</button>
+                        </div>
+                    </form>
+
+                    <!-- Register button -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-3 border-top">
+                        <span class="text-muted small">Don't have an account?</span>
+                        <a href="register.html" class="btn btn-outline-dark btn-sm px-3">Register here</a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT HALF: Cover Page Panel -->
+            <div class="col-lg-6 login-cover d-flex align-items-center text-white p-4 p-md-5">
+                <div class="w-100">
+                    <p class="text-uppercase fw-semibold text-warning mb-2">Serve. Smash. STRIKE. Own the Court.</p>
+                    <h3 class="display-6 fw-bold mb-3">Ready for Your Next Match?</h3>
+                    <p class="lead mb-0">
+                        Reserve private courts, check live open play slots, or manage venue schedules all in one place.
+                    </p>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!--Footer Section-->
+    <footer class="bg-dark text-white py-4">
+        <div class="container">
+            <p class="text-center mb-0">&copy; 2023 PickleSTRIKE. All rights reserved.</p>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-kenU1KFdBIe4zVF0s0G1M5b4hcpxyD9F7jL+jjXkk+Q2h455rYXK/7HAuoJl+0I4" crossorigin="anonymous"></script>
+</body>
+</html>

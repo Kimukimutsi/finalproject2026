@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PickleSTRIKE | Courts & Open Play</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65" crossorigin="anonymous">
+    <link rel="stylesheet" href="homestyle.css">
+    <link rel="stylesheet" href="theme.css">
+</head>
+
+<body class="d-flex flex-column min-vh-100">
+
+    <!-- Navigation Bar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top"> <!--Sticky top: maintains the navbar at the top when scrolling-->
+        <div class="container">
+
+            <!-- Nav Bar Content -->
+            <a class="navbar-brand fw-bold" href="#home">PickleSTRIKE</a>
+
+            <!-- Hamburger button for small screens -->
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <div class="collapse navbar-collapse" id="mainNav">
+                <!-- Navbar links -->
+                <ul class="navbar-nav ms-auto align-items-lg-center gap-2" id="sectionNav">
+
+                    <!--Home section-->
+                    <li class="nav-item">
+                        <a class="nav-link home-section-link active" aria-current="page" href="#home">Home</a>
+                    </li>
+
+                    <!--About section-->
+                    <li class="nav-item">
+                        <a class="nav-link home-section-link" href="#about">About</a>
+                    </li>
+
+                    <!--FAQ section-->
+                    <li class="nav-item">
+                        <a class="nav-link home-section-link" href="#faq">FAQ</a>
+                    </li>
+
+                    <!--Contact section-->
+                    <li class="nav-item">
+                        <a class="nav-link home-section-link" href="#contact">Contact</a>
+                    </li>
+
+                    <!--Log in button-->
+                    <li class="nav-item ms-lg-2">
+                        <a class="btn btn-outline-light btn-sm px-3" href="login.html">Log In</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!--Home Page Content-->
+    <header id="home" class="hero-cover d-flex align-items-center text-white flex-grow-1">
+        <div class="container py-5">
+            <div class="row justify-content-start">
+                <div class="col-lg-7">
+
+                    <!-- Tagline-->
+                    <p class="text-uppercase fw-semibold letter-spacing mb-2 text-warning">
+                        Serve. Smash. STRIKE. Own the Court.
+                    </p>
+
+                    <!--Main Heading and Introduction-->
+                    <h1 class="display-4 fw-bold mb-3">Welcome to PickleSTRIKE!</h1>
+                    <p class="lead mb-4">
+                        Book private courts or jump into local open play sessions in seconds—built for players and venue managers.
+                    </p>
+
+                    <!-- Register Button -->
+                    <div class="d-flex flex-wrap gap-3">
+                        <a href="register.html" class="btn btn-success btn-lg px-4 hero-btn-transparent">Get Started</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ABOUT Section Content -->
+    <section id="about" class="py-5 bg-white scroll-section">
+        <div class="container py-3">
+            <div class="row align-items-center g-4">
+                <div class="col-lg-6">
+                    <p class="text-uppercase fw-semibold small text-success mb-1">About PickleSTRIKE</p>
+                    <h2 class="fw-bold mb-3">Built for Pickleball Players &amp; Court Venues</h2>
+                    <p class="text-muted mb-3">
+                        PickleSTRIKE helps players discover courts, join open play games, and reserve time slots without back-and-forth messaging.
+                    </p>
+                    <p class="text-muted mb-0">
+                        New accounts start as players right away, and users who create a venue can manage courts, schedules, and open play sessions.
+                    </p>
+                </div>
+                <div class="col-lg-6">
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <div class="p-4 rounded bg-light border h-100">
+                                <h3 class="h6 fw-bold mb-1">Open Plays &amp; Sessions</h3>
+                                <p class="small text-muted mb-0">Browse available times and locations and jump into games.</p>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="p-4 rounded bg-light border h-100">
+                                <h3 class="h6 fw-bold mb-1">Court Reservations</h3>
+                                <p class="small text-muted mb-0">Book court slots and keep track of your upcoming schedule.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- FAQ Section Content -->
+    <section id="faq" class="py-5 bg-light scroll-section">
+        <div class="container py-3">
+            <div class="mb-4">
+                <p class="text-uppercase fw-semibold small text-success mb-1">Frequently Asked Questions</p>
+                <h2 class="fw-bold mb-0">FAQ</h2>
+            </div>
+
+            <div class="accordion shadow-sm" id="faqAccordion">
+                
+                <!--ITEM 1-->
+                <div class="accordion-item">
+                    <h3 class="accordion-header" id="faqOneHeading">
+                        <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#faqOne" aria-expanded="true" aria-controls="faqOne">
+                            How do I get started on PickleSTRIKE?
+                        </button>
+                    </h3>
+                    <div id="faqOne" class="accordion-collapse collapse show" aria-labelledby="faqOneHeading" data-bs-parent="#faqAccordion">
+                        <div class="accordion-body text-muted">
+                            Click <strong>Get Started</strong> to register an account, then log in to access your dashboard, open plays, sessions, and court rentals.
+                        </div>
+                    </div>
+                </div>
+
+                <!--ITEM 2-->
+                <div class="accordion-item">
+                    <h3 class="accordion-header" id="faqTwoHeading">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faqTwo" aria-expanded="false" aria-controls="faqTwo">
+                            Can a player also become a venue manager?
+                        </button>
+                    </h3>
+                    <div id="faqTwo" class="accordion-collapse collapse" aria-labelledby="faqTwoHeading" data-bs-parent="#faqAccordion">
+                        <div class="accordion-body text-muted">
+                            Yes. Accounts start as players by default, and registering a venue in the system gives you venue management capabilities.
+                        </div>
+                    </div>
+                </div>
+
+                <!--ITEM 3-->
+                <div class="accordion-item">
+                    <h3 class="accordion-header" id="faqThreeHeading">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faqThree" aria-expanded="false" aria-controls="faqThree">
+                            What is the difference between Open Plays, Sessions, and Court Rental?
+                        </button>
+                    </h3>
+                    <div id="faqThree" class="accordion-collapse collapse" aria-labelledby="faqThreeHeading" data-bs-parent="#faqAccordion">
+                        <div class="accordion-body text-muted">
+                            <strong>Open Plays</strong> let you view open times/places and join; <strong>Find a Session</strong> lets you browse and book/join games; and <strong>Court Rental</strong> lets you book and manage court reservations.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Contact Section (wired to DLSU2.dbo.CONTACT_MESSAGES via contact_process.php) -->
+    <section id="contact" class="py-5 bg-light">
+        <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-body p-4 p-md-5">
+                            <h2 class="h4 fw-bold mb-3 text-center">Contact Us</h2>
+                            <p class="text-muted small text-center mb-4">
+                                Have questions about court partnerships, events, or getting started? Send us a message.
+                            </p>
+                            <form action="contact_process.php" method="POST">
+                                <div class="mb-3">
+                                    <label for="contactName" class="form-label">Name</label>
+                                    <input type="text" class="form-control" id="contactName" name="contact_name" placeholder="Your name" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="contactEmail" class="form-label">Email</label>
+                                    <input type="email" class="form-control" id="contactEmail" name="contact_email" placeholder="you@example.com" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="contactSubject" class="form-label">Subject</label>
+                                    <input type="text" class="form-control" id="contactSubject" name="contact_subject" placeholder="General inquiry" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="contactMessage" class="form-label">Message</label>
+                                    <textarea class="form-control" id="contactMessage" name="contact_message" rows="4" placeholder="How can we help?" required></textarea>
+                                </div>
+                                <div class="d-grid">
+                                    <button type="submit" class="btn btn-dark">Send Message</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!--Footer Section-->
+    <footer class="bg-dark text-white py-4 mt-auto">
+        <div class="container">
+            <p class="text-center mb-0">&copy; 2026 PickleSTRIKE. All rights reserved.</p>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-kenU1KFdBIe4zVF0s0G1M5b4hcpxyD9F7jL+jjXkk+Q2h455rYXK/7HAuoJl+0I4" crossorigin="anonymous"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+/* log in form */
+.login-form-box {
+    max-width: 420px;
+}
+
+/* cover side */
+.login-cover {
+    min-height: 360px; 
+    background-image:
+        linear-gradient(rgba(15, 23, 42, 0.72), rgba(15, 23, 42, 0.72)),
+        url("images/logincover.jpg"); 
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PickleStrike Register</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65" crossorigin="anonymous">
+    <link rel="stylesheet" href="registerstyle.css">
+    <link rel="stylesheet" href="theme.css">
+    
+</head>
+
+<body class="d-flex flex-column min-vh-100">
+
+    <!-- Navigation bar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top">
+        <div class="container">
+            <a class="navbar-brand fw-bold" href="home.html">PickleSTRIKE</a>
+
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <div class="collapse navbar-collapse" id="mainNav">
+                <ul class="navbar-nav ms-auto align-items-lg-center gap-2">
+                    <li class="nav-item">
+                        <a class="btn btn-outline-light btn-sm px-3" href="home.html">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="btn btn-outline-light btn-sm px-3" href="login.html">Log In</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link active" aria-current="page" href="register.html">Register</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 3-column desktop split -->
+    <main class="container-fluid p-0 flex-grow-1 d-flex">
+        <div class="row g-0 w-100">
+
+            <div class="col-lg-3 d-none d-lg-block cover-left"></div>
+
+            <div class="col-12 col-lg-6 d-flex align-items-center justify-content-center p-4 p-md-5 bg-white">
+                <div class="w-100 register-form-wrapper">
+                    <h2 class="fw-bold mb-4 text-center">Register</h2>
+
+                    <form action="register_process.php" method="POST">
+                        <div class="row mb-3 align-items-center">
+                            <label for="role" class="col-sm-4 col-form-label">Account Role</label>
+                            <div class="col-sm-8">
+                                <select class="form-select" name="role" id="role" required>
+                                    <option value="" disabled selected>Select role</option>
+                                    <option value="player">Player</option>
+                                    <option value="venue_owner">Venue Owner / Court Manager</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3 align-items-start">
+                            <label for="email" class="col-sm-4 col-form-label">Email address</label>
+                            <div class="col-sm-8">
+                                <input type="email" name="email" class="form-control" id="email" aria-describedby="emailHelp" placeholder="Enter email" required>
+                                <small id="emailHelp" class="form-text text-muted">We'll never share your email with anyone else.</small>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3 align-items-center">
+                            <label for="firstName" class="col-sm-4 col-form-label">Full Name</label>
+                            <div class="col-sm-8">
+                                <input type="text" name="fullname" class="form-control" id="firstName" placeholder="Enter full name" required>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3 align-items-center">
+                            <label for="age" class="col-sm-4 col-form-label">Age</label>
+                            <div class="col-sm-8">
+                                <input type="number" name="age" class="form-control" id="age" placeholder="Enter age" min="13" max="100" required>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3 align-items-center">
+                            <label for="gender" class="col-sm-4 col-form-label">Gender</label>
+                            <div class="col-sm-8">
+                                <select class="form-select" name="gender" id="gender" required>
+                                    <option value="" disabled selected>Select gender</option>
+                                    <option value="male">Male</option>
+                                    <option value="female">Female</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3 align-items-center">
+                            <label for="phone" class="col-sm-4 col-form-label">Phone Number</label>
+                            <div class="col-sm-8">
+                                <input type="tel" name="phone" class="form-control" id="phone" placeholder="Enter phone number" required>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3 align-items-start">
+                            <label for="skillLevel" class="col-sm-4 col-form-label">Skill Level</label>
+                            <div class="col-sm-8">
+                                <select class="form-select" name="skillLevel" id="skillLevel" required>
+                                    <option value="" disabled selected>Select skill level (Players)</option>
+                                    <option value="Beginner" title="New to the sport, learning basic rules and paddle grip">Beginner</option>
+                                    <option value="Intermediate" title="Comfortable with rallies, dinks, and court positioning">Intermediate</option>
+                                    <option value="Advanced" title="Experienced player with strong strategy and consistency">Advanced</option>
+                                    <option value="not_applicable">Not Applicable (Venue Owner)</option>
+                                </select>
+                                <small class="form-text text-muted">Players choose a skill level; Venue Owners select Not Applicable. ID photo, birthday, country, and city can be updated in your profile.</small>
+                            </div>
+                        </div>
+
+                        <div class="row mb-4 align-items-center">
+                            <label for="password" class="col-sm-4 col-form-label">Password</label>
+                            <div class="col-sm-8">
+                                <input type="password" name="password" class="form-control" id="password" placeholder="Password" required>
+                            </div>
+                        </div>
+
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary btn-lg">Register</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="col-lg-3 d-none d-lg-block cover-right"></div>
+
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-kenU1KFdBIe4zVF0s0G1M5b4hcpxyD9F7jL+jjXkk+Q2h455rYXK/7HAuoJl+0I4" crossorigin="anonymous"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+/* Controls width of the centered registration form */
+.register-form-wrapper {
+    max-width: 560px;
+}
+
+/*Left cover image (shown only on lg desktop screens via d-none d-lg-block) */
+.cover-left {
+    background-image: url("images/register1.jpg"); /* Replace with first cover image */
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+/* Right cover image (shown only on lg desktop screens via d-none d-lg-block) */
+.cover-right {
+    background-image: url("images/register2.jpg"); /* Replace with second cover image */
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}

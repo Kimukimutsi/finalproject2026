@@ -1,0 +1,124 @@
+/* Navigation bar background color */
+.custom-navbar {
+    background-color: #0f172a;
+}
+
+/* Brand text and nav links color */
+.custom-navbar .brand-color {
+    color: #ffffff;
+}
+
+.custom-navbar .nav-link-color {
+    color: #e2e8f0;
+}
+
+/* Highlight color on hover or active page */
+.custom-navbar .nav-link-color:hover,
+.custom-navbar .nav-link-color.active {
+    color: #4ade80;
+}
+
+/* Hamburger button color */
+.custom-toggler {
+    border-color: #4ade80;
+}
+
+/* For Hamburger button icon to show up in mobile view */
+.custom-toggler .navbar-toggler-icon {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='%234ade80' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
+}
+
+/* Navigation bar log in button default*/
+.nav-btn-login {
+    color: #ffffff;
+    border: 1px solid #ffffff;
+    background-color: transparent;
+}
+/* Navigation bar log in button hover */
+.nav-btn-login:hover {
+    background-color: #ffffff;
+    color: #0f172a;
+}
+
+/* Navigation bar register button default */
+.nav-btn-register {
+    color: #0f172a;
+    background-color: #4ade80;
+    border: 1px solid #4ade80;
+}
+
+/* Navigation bar register button hover */
+.nav-btn-register:hover {
+    background-color: #22c55e;
+    border-color: #22c55e;
+    color: #0f172a;
+}
+
+/* Cover image with dark overlay */
+.hero-cover {
+    min-height: 80vh;
+    background-image:
+        linear-gradient(rgba(15, 23, 42, 0.72), rgba(15, 23, 42, 0.72)),
+        url("images/homecover.jpg");
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+/*Tagline colors */
+.tagline-text {
+    color: #facc15;
+}
+
+/* Intro heading colors */
+.intro-heading {
+    color: #ffffff;
+}
+
+/* Intro description colors */
+.intro-description {
+    color: #f1f5f9;
+}
+
+/* login and register buttons on home page default */
+.hero-btn-transparent {
+    background-color: transparent;
+    color: #ffffff;
+    border: 2px solid #ffffff;
+}
+
+/* login and register buttons on home page hover */
+.hero-btn-transparent:hover {
+    background-color: rgba(255, 255, 255, 0.18); /* Subtle tint on hover while keeping cover visible */
+    color: #ffffff;
+    border-color: #4ade80;
+}
+
+/* Smooth scrolling and offset for sticky navbar */
+html {
+    scroll-behavior: smooth;
+}
+
+.scroll-section {
+    scroll-margin-top: 72px;
+}
+
+/* highlight color when a section link is active/clicked */
+.navbar-dark .navbar-nav .nav-link.home-section-link.active {
+    color: #4ade80;
+    font-weight: 600;
+    border-bottom: 2px solid #4ade80;
+}
+
+/* Highlight navbar link on focus/hover without custom JS */
+.navbar-dark .navbar-nav .nav-link.home-section-link:hover,
+.navbar-dark .navbar-nav .nav-link.home-section-link:focus {
+    color: #4ade80;
+    font-weight: 600;
+}
+
+/* Subtle outline on the targeted section after jumping via #hash */
+.scroll-section:target {
+    outline: 3px solid rgba(74, 222, 128, 0.35);
+    outline-offset: -3px;
+}

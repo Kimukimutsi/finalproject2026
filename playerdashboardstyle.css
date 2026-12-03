@@ -1,0 +1,30 @@
+
+.service-band {
+    min-height: 340px;
+    display: flex;
+    align-items: center;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+/* Separate image for Card 1: Open Plays */
+.service-band-openplay {
+    background-image:
+        linear-gradient(rgba(15, 23, 42, 0.45), rgba(15, 23, 42, 0.45)),
+        url("images/openplays.jpg");
+}
+
+/* Separate image for Card 2: Activities */
+.service-band-activities {
+    background-image:
+        linear-gradient(rgba(15, 23, 42, 0.45), rgba(15, 23, 42, 0.45)),
+        url("images/session.jpg");
+}
+
+/* Separate image for Card 3: Court Rental */
+.service-band-rental {
+    background-image:
+        linear-gradient(rgba(15, 23, 42, 0.45), rgba(15, 23, 42, 0.45)),
+        url("images/courtrental.jpg");
+}

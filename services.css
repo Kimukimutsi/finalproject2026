@@ -1,0 +1,22 @@
+
+.openplay-card {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.openplay-card:hover {
+    transform: translateY(-3px);
+}
+
+.openplay-card-img {
+    display: block;
+    width: 100%;
+    height: 260px;
+    object-fit: cover;
+    object-position: center;
+}
+
+@media (min-width: 992px) {
+    .openplay-card-img {
+        height: 280px;
+    }
+}

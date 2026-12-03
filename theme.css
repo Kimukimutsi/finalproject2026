@@ -1,0 +1,82 @@
+:root {
+    --ps-atlantis: #a5c639;
+    --ps-apple: #5d8b37;
+    --ps-feijoa: #a3d78e;
+    --ps-sahara: #f2e18c;
+    --ps-yellow: #f7d850;
+    --ps-ink: #1e2917;
+    --ps-surface: #fbfcf7;
+}
+
+body {
+    background-color: var(--ps-surface) !important;
+    color: var(--ps-ink);
+}
+
+/* Navbar & Footer in Apple + Atlantis + Energy Yellow */
+.navbar.bg-dark,
+.navbar.custom-navbar {
+    background-color: var(--ps-apple) !important;
+    border-bottom: 3px solid var(--ps-atlantis);
+}
+
+.navbar .navbar-brand {
+    font-weight: 900 !important;
+    font-style: italic;
+    font-size: 1.45rem;
+    letter-spacing: 0.03em;
+    transform: skewX(-10deg);
+    display: inline-block;
+    color: var(--ps-yellow) !important;
+}
+
+.navbar .nav-link,
+.navbar .btn-link {
+    font-weight: 700 !important;
+    color: #ffffff !important;
+}
+
+.navbar .nav-link:hover,
+.navbar .nav-link.active,
+.navbar .btn-link:hover {
+    color: var(--ps-yellow) !important;
+}
+
+footer.bg-dark {
+    background-color: var(--ps-apple) !important;
+    border-top: 3px solid var(--ps-atlantis);
+    color: #ffffff !important;
+}
+
+/* Buttons & Badges mapped to the palette */
+.btn-success,
+.btn-primary {
+    background-color: var(--ps-atlantis) !important;
+    border-color: var(--ps-atlantis) !important;
+    color: var(--ps-ink) !important;
+    font-weight: 700;
+}
+
+.btn-success:hover,
+.btn-success:focus,
+.btn-primary:hover,
+.btn-primary:focus {
+    background-color: var(--ps-yellow) !important;
+    border-color: var(--ps-yellow) !important;
+    color: var(--ps-ink) !important;
+}
+
+.badge.bg-success,
+.badge.bg-primary {
+    background-color: var(--ps-feijoa) !important;
+    color: var(--ps-ink) !important;
+    font-weight: 700;
+}
+
+.text-warning {
+    color: var(--ps-yellow) !important;
+}
+
+.bg-light {
+    background-color: rgba(242, 225, 140, 0.22) !important;
+}
