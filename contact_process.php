@@ -40,13 +40,13 @@ if ($messageBody === '') {
     $errors[] = "Please enter your message.";
 }
 
-//save message to database if no errors
-$saved = false; //message not saved as default
+// Save message to database if no errors
+$saved = false;
 if (empty($errors)) {
-    $sql = "INSERT INTO dbo.CONTACT_MESSAGES (user_id, sender_name, sender_email, subject, message_body)
-            VALUES (?, ?, ?, ?, ?)";
-    $result = sqlsrv_query($conn, $sql, [$userId, $senderName, $senderEmail, $subject, $messageBody]);
-    if ($result === false) {
+    $sql = "INSERT INTO dbo.CONTACT_MESSAGES (user_id, sender_name, sender_email, subject, message_body, submitted_at)
+            VALUES (?, ?, ?, ?, ?, GETDATE())";
+    $insert_message_query = sqlsrv_query($conn, $sql, [$userId, $senderName, $senderEmail, $subject, $messageBody]);
+    if ($insert_message_query === false) {
         $errors[] = "Could not save message: " . print_r(sqlsrv_errors(), true);
     } else {
         $saved = true;

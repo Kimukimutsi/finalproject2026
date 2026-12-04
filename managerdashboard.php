@@ -18,6 +18,16 @@ $managerName  = trim($_POST['fullname'] ?? '') !== '' ? trim($_POST['fullname'])
 $managerEmail = trim($_POST['email'] ?? '');
 
 $activeManagerId = $postedUserId;
+if ($activeManagerId <= 0 && $managerEmail !== '') {
+    $manager_email_query = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, email FROM dbo.USERS WHERE email = ? AND role = 'venue_owner'", [$managerEmail]);
+    $mEmailRow = ($manager_email_query !== false) ? sqlsrv_fetch_array($manager_email_query, SQLSRV_FETCH_ASSOC) : null;
+    if (is_array($mEmailRow)) {
+        $activeManagerId = (int) ($mEmailRow['user_id'] ?? 0);
+        if (trim($_POST['fullname'] ?? '') === '' && !empty($mEmailRow['full_name'])) {
+            $managerName = (string) $mEmailRow['full_name'];
+        }
+    }
+}
 if ($activeManagerId <= 0) {
     $manager_query = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, email FROM dbo.USERS WHERE role = 'venue_owner' ORDER BY user_id ASC");
     $mRow  = ($manager_query !== false) ? sqlsrv_fetch_array($manager_query, SQLSRV_FETCH_ASSOC) : null;
@@ -32,51 +42,59 @@ if ($activeManagerId <= 0) {
     }
 }
 
-// Load courts from dbo.COURTS first so blockout validation & dropdowns know set available times
+// Load courts belonging only to the active manager
 $courts = [];
-$courts_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
-if ($courts_query === false) {
-    $courts_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
-}
-if ($courts_query !== false) {
-    while ($row = sqlsrv_fetch_array($courts_query, SQLSRV_FETCH_ASSOC)) {
-        if (!is_array($row)) { continue; }
-        $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
-        $slotCleanList = [];
-        if ($rawAvailSlots !== '') {
-            foreach (explode(',', $rawAvailSlots) as $slotPiece) {
-                $slotTrimmed = trim($slotPiece);
-                if ($slotTrimmed !== '') {
-                    $slotCleanList[] = $slotTrimmed;
+if ($activeManagerId > 0) {
+    $courts_query = sqlsrv_query(
+        $conn,
+        "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots
+         FROM dbo.COURTS
+         WHERE manager_id = ?
+         ORDER BY court_id ASC",
+        [$activeManagerId]
+    );
+    if ($courts_query === false) {
+        $courts_query = sqlsrv_query(
+            $conn,
+            "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status
+             FROM dbo.COURTS
+             WHERE manager_id = ?
+             ORDER BY court_id ASC",
+            [$activeManagerId]
+        );
+    }
+    if ($courts_query !== false) {
+        while ($row = sqlsrv_fetch_array($courts_query, SQLSRV_FETCH_ASSOC)) {
+            if (!is_array($row)) { continue; }
+            $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
+            $slotCleanList = [];
+            if ($rawAvailSlots !== '') {
+                foreach (explode(',', $rawAvailSlots) as $slotPiece) {
+                    $slotTrimmed = trim($slotPiece);
+                    if ($slotTrimmed !== '') {
+                        $slotCleanList[] = $slotTrimmed;
+                    }
                 }
             }
+            $formattedSlots = !empty($slotCleanList) ? implode(', ', $slotCleanList) : $defaultSlotsText;
+
+            $courts[] = [
+                'court_id'        => (int) ($row['court_id'] ?? 0),
+                'manager_id'      => (int) ($row['manager_id'] ?? 0),
+                'court_name'      => (string) ($row['court_name'] ?? 'PickleSTRIKE court'),
+                'venue_location'  => (string) ($row['venue_location'] ?? 'PickleSTRIKE court'),
+                'surface_type'    => (string) ($row['surface_type'] ?? 'Indoor Hardcourt'),
+                'court_rate'      => (float) ($row['court_rate'] ?? 0),
+                'max_slots'       => max(1, min(4, (int) ($row['max_slots'] ?? 4))),
+                'status'          => (string) ($row['status'] ?? 'Available'),
+                'available_slots' => $formattedSlots
+            ];
         }
-        $formattedSlots = !empty($slotCleanList) ? implode(', ', $slotCleanList) : $defaultSlotsText;
-
-        $courts[] = [
-            'court_id'        => (int) ($row['court_id'] ?? 0),
-            'manager_id'      => (int) ($row['manager_id'] ?? 0),
-            'court_name'      => (string) ($row['court_name'] ?? 'PickleSTRIKE court'),
-            'venue_location'  => (string) ($row['venue_location'] ?? 'PickleSTRIKE court'),
-            'surface_type'    => (string) ($row['surface_type'] ?? 'Indoor Hardcourt'),
-            'court_rate'      => (float) ($row['court_rate'] ?? 0),
-            'max_slots'       => max(1, min(4, (int) ($row['max_slots'] ?? 4))),
-            'status'          => (string) ($row['status'] ?? 'Available'),
-            'available_slots' => $formattedSlots
-        ];
     }
 }
 
-// Courts belonging to the active manager (falls back to all loaded courts if none match manager_id)
-$managerCourts = [];
-foreach ($courts as $c) {
-    if ((int) ($c['manager_id'] ?? 0) === (int) $activeManagerId) {
-        $managerCourts[] = $c;
-    }
-}
-if (empty($managerCourts)) {
-    $managerCourts = $courts;
-}
+// Courts belonging to the active manager (no fallback to other managers' courts)
+$managerCourts = $courts;
 
 // Build selectable time windows from the manager's courts' available_slots
 $blockableWindows = ['All Day'];
@@ -262,16 +280,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                         $conn,
                         "UPDATE dbo.COURTS
                          SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, court_image_path = ?, available_slots = ?
-                         WHERE court_id = ?",
-                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $availableSlots, $courtId]
+                         WHERE court_id = ? AND manager_id = ?",
+                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $availableSlots, $courtId, $activeManagerId]
                     );
                     if ($update_court_query === false) {
                         $update_court_query = sqlsrv_query(
                             $conn,
                             "UPDATE dbo.COURTS
                              SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, court_image_path = ?
-                             WHERE court_id = ?",
-                            [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $courtId]
+                             WHERE court_id = ? AND manager_id = ?",
+                            [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $courtId, $activeManagerId]
                         );
                     }
                 } else {
@@ -279,16 +297,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                         $conn,
                         "UPDATE dbo.COURTS
                          SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, available_slots = ?
-                         WHERE court_id = ?",
-                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $availableSlots, $courtId]
+                         WHERE court_id = ? AND manager_id = ?",
+                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $availableSlots, $courtId, $activeManagerId]
                     );
                     if ($update_court_query === false) {
                         $update_court_query = sqlsrv_query(
                             $conn,
                             "UPDATE dbo.COURTS
                              SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?
-                             WHERE court_id = ?",
-                            [$courtName, $location, $surface, $rate, $maxSlots, $status, $courtId]
+                             WHERE court_id = ? AND manager_id = ?",
+                            [$courtName, $location, $surface, $rate, $maxSlots, $status, $courtId, $activeManagerId]
                         );
                     }
                 }
@@ -306,7 +324,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         $courtId   = isset($_POST['court_id']) ? (int) $_POST['court_id'] : 0;
         $newStatus = trim($_POST['new_status'] ?? 'Available');
         if ($courtId > 0 && in_array($newStatus, ['Available', 'Maintenance'], true)) {
-            $toggle_court_query = sqlsrv_query($conn, "UPDATE dbo.COURTS SET status = ? WHERE court_id = ?", [$newStatus, $courtId]);
+            $toggle_court_query = sqlsrv_query(
+                $conn,
+                "UPDATE dbo.COURTS SET status = ? WHERE court_id = ? AND manager_id = ?",
+                [$newStatus, $courtId, $activeManagerId]
+            );
             if ($toggle_court_query !== false) {
                 $feedbackMsg  = 'Court status updated to ' . $newStatus . '.';
                 $feedbackType = 'info';
@@ -315,16 +337,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     } elseif ($action === 'delete_court') {
         $courtId = isset($_POST['court_id']) ? (int) $_POST['court_id'] : 0;
         if ($courtId > 0) {
-            $delete_bookings_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BOOKINGS WHERE court_id = ?", [$courtId]);
-            $delete_blockouts_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BLOCKOUTS WHERE court_id = ?", [$courtId]);
-            $clear_openplay_court_query = sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_SESSIONS SET court_id = NULL WHERE court_id = ?", [$courtId]);
-            $delete_court_query = sqlsrv_query($conn, "DELETE FROM dbo.COURTS WHERE court_id = ?", [$courtId]);
-            if ($delete_court_query === false) {
-                $feedbackMsg  = 'Could not delete court: ' . print_r(sqlsrv_errors(), true);
-                $feedbackType = 'danger';
+            $owned_court_query = sqlsrv_query(
+                $conn,
+                "SELECT court_id FROM dbo.COURTS WHERE court_id = ? AND manager_id = ?",
+                [$courtId, $activeManagerId]
+            );
+            $ownedRow = ($owned_court_query !== false) ? sqlsrv_fetch_array($owned_court_query, SQLSRV_FETCH_ASSOC) : null;
+
+            if (!is_array($ownedRow)) {
+                $feedbackMsg  = 'You can only delete courts that you own.';
+                $feedbackType = 'warning';
             } else {
-                $feedbackMsg  = 'Court removed.';
-                $feedbackType = 'info';
+                $delete_bookings_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BOOKINGS WHERE court_id = ?", [$courtId]);
+                $delete_blockouts_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BLOCKOUTS WHERE court_id = ?", [$courtId]);
+                $clear_openplay_court_query = sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_SESSIONS SET court_id = NULL WHERE court_id = ?", [$courtId]);
+                $delete_court_query = sqlsrv_query(
+                    $conn,
+                    "DELETE FROM dbo.COURTS WHERE court_id = ? AND manager_id = ?",
+                    [$courtId, $activeManagerId]
+                );
+                if ($delete_court_query === false) {
+                    $feedbackMsg  = 'Could not delete court: ' . print_r(sqlsrv_errors(), true);
+                    $feedbackType = 'danger';
+                } else {
+                    $feedbackMsg  = 'Court removed.';
+                    $feedbackType = 'info';
+                }
             }
         }
     }
@@ -336,7 +374,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         $timeWindow = trim($_POST['time_window'] ?? '');
         $reason     = trim($_POST['reason'] ?? '');
 
-        if ($blockDate === '' || $timeWindow === '' || $reason === '') {
+        $validBlockCourt = true;
+        if ($courtId !== null) {
+            $check_block_court_query = sqlsrv_query(
+                $conn,
+                "SELECT court_id FROM dbo.COURTS WHERE court_id = ? AND manager_id = ?",
+                [$courtId, $activeManagerId]
+            );
+            $blockCourtRow = ($check_block_court_query !== false) ? sqlsrv_fetch_array($check_block_court_query, SQLSRV_FETCH_ASSOC) : null;
+            if (!is_array($blockCourtRow)) {
+                $validBlockCourt = false;
+            }
+        }
+
+        if (!$validBlockCourt) {
+            $feedbackMsg  = 'You can only block hours on courts that you own.';
+            $feedbackType = 'warning';
+        } elseif ($blockDate === '' || $timeWindow === '' || $reason === '') {
             $feedbackMsg  = 'Please fill in block date, time window, and reason.';
             $feedbackType = 'warning';
         } elseif (!in_array($timeWindow, $blockableWindows, true)) {
@@ -359,7 +413,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     } elseif ($action === 'delete_blockout') {
         $blockId = isset($_POST['block_id']) ? (int) $_POST['block_id'] : 0;
         if ($blockId > 0) {
-            $delete_blockout_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BLOCKOUTS WHERE block_id = ?", [$blockId]);
+            $delete_blockout_query = sqlsrv_query(
+                $conn,
+                "DELETE FROM dbo.COURT_BLOCKOUTS WHERE block_id = ? AND created_by = ?",
+                [$blockId, $activeManagerId]
+            );
             $feedbackMsg  = 'Blockout removed.';
             $feedbackType = 'info';
         }
@@ -375,6 +433,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         $totalSlots  = isset($_POST['total_slots']) ? (int) $_POST['total_slots'] : 4;
         if ($totalSlots < 1) { $totalSlots = 1; }
         if ($totalSlots > 4) { $totalSlots = 4; }
+
+        if ($courtId !== null) {
+            $check_op_court_query = sqlsrv_query(
+                $conn,
+                "SELECT court_id FROM dbo.COURTS WHERE court_id = ? AND manager_id = ?",
+                [$courtId, $activeManagerId]
+            );
+            $opCourtRow = ($check_op_court_query !== false) ? sqlsrv_fetch_array($check_op_court_query, SQLSRV_FETCH_ASSOC) : null;
+            if (!is_array($opCourtRow)) {
+                $courtId = null;
+            }
+        }
 
         if ($title === '' || $sessionDate === '' || $timeSlot === '' || $venueLabel === '') {
             $feedbackMsg  = 'Please fill in session title, date, time slot, and venue/court label.';
@@ -420,8 +490,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                 $conn,
                 "UPDATE dbo.OPEN_PLAY_SESSIONS
                  SET title = ?, session_date = ?, time_slot = ?, venue_court_label = ?, total_slots = ?, status = ?
-                 WHERE session_id = ?",
-                [$title, $sessionDate, $timeSlot, $venueLabel, $totalSlots, $newStatus, $sessionId]
+                 WHERE session_id = ? AND manager_id = ?",
+                [$title, $sessionDate, $timeSlot, $venueLabel, $totalSlots, $newStatus, $sessionId, $activeManagerId]
             );
             if ($update_openplay_query !== false) {
                 $feedbackMsg  = 'Open play session updated.';
@@ -434,60 +504,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     } elseif ($action === 'delete_openplay') {
         $sessionId = isset($_POST['session_id']) ? (int) $_POST['session_id'] : 0;
         if ($sessionId > 0) {
-            $delete_regs_query = sqlsrv_query($conn, "DELETE FROM dbo.OPEN_PLAY_REGISTRATIONS WHERE session_id = ?", [$sessionId]);
-            $delete_openplay_query = sqlsrv_query($conn, "DELETE FROM dbo.OPEN_PLAY_SESSIONS WHERE session_id = ?", [$sessionId]);
-            if ($delete_openplay_query !== false) {
-                $feedbackMsg  = 'Open play session deleted.';
-                $feedbackType = 'info';
-            }
-        }
-    }
-}
+            $owned_op_query = sqlsrv_query(
+                $conn,
+                "SELECT session_id FROM dbo.OPEN_PLAY_SESSIONS WHERE session_id = ? AND manager_id = ?",
+                [$sessionId, $activeManagerId]
+            );
+            $ownedOpRow = ($owned_op_query !== false) ? sqlsrv_fetch_array($owned_op_query, SQLSRV_FETCH_ASSOC) : null;
 
-// Refresh courts & manager courts after any $_POST action
-$courts = [];
-$courts_refresh_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
-if ($courts_refresh_query === false) {
-    $courts_refresh_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
-}
-if ($courts_refresh_query !== false) {
-    while ($row = sqlsrv_fetch_array($courts_refresh_query, SQLSRV_FETCH_ASSOC)) {
-        if (!is_array($row)) { continue; }
-        $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
-        $slotCleanList = [];
-        if ($rawAvailSlots !== '') {
-            foreach (explode(',', $rawAvailSlots) as $slotPiece) {
-                $slotTrimmed = trim($slotPiece);
-                if ($slotTrimmed !== '') {
-                    $slotCleanList[] = $slotTrimmed;
+            if (is_array($ownedOpRow)) {
+                $delete_regs_query = sqlsrv_query($conn, "DELETE FROM dbo.OPEN_PLAY_REGISTRATIONS WHERE session_id = ?", [$sessionId]);
+                $delete_openplay_query = sqlsrv_query(
+                    $conn,
+                    "DELETE FROM dbo.OPEN_PLAY_SESSIONS WHERE session_id = ? AND manager_id = ?",
+                    [$sessionId, $activeManagerId]
+                );
+                if ($delete_openplay_query !== false) {
+                    $feedbackMsg  = 'Open play session deleted.';
+                    $feedbackType = 'info';
                 }
             }
         }
-        $formattedSlots = !empty($slotCleanList) ? implode(', ', $slotCleanList) : $defaultSlotsText;
-
-        $courts[] = [
-            'court_id'        => (int) ($row['court_id'] ?? 0),
-            'manager_id'      => (int) ($row['manager_id'] ?? 0),
-            'court_name'      => (string) ($row['court_name'] ?? 'PickleSTRIKE court'),
-            'venue_location'  => (string) ($row['venue_location'] ?? 'PickleSTRIKE court'),
-            'surface_type'    => (string) ($row['surface_type'] ?? 'Indoor Hardcourt'),
-            'court_rate'      => (float) ($row['court_rate'] ?? 0),
-            'max_slots'       => max(1, min(4, (int) ($row['max_slots'] ?? 4))),
-            'status'          => (string) ($row['status'] ?? 'Available'),
-            'available_slots' => $formattedSlots
-        ];
     }
 }
 
-$managerCourts = [];
-foreach ($courts as $c) {
-    if ((int) ($c['manager_id'] ?? 0) === (int) $activeManagerId) {
-        $managerCourts[] = $c;
+// Refresh active manager's courts after any $_POST action
+$courts = [];
+if ($activeManagerId > 0) {
+    $courts_refresh_query = sqlsrv_query(
+        $conn,
+        "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots
+         FROM dbo.COURTS
+         WHERE manager_id = ?
+         ORDER BY court_id ASC",
+        [$activeManagerId]
+    );
+    if ($courts_refresh_query === false) {
+        $courts_refresh_query = sqlsrv_query(
+            $conn,
+            "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status
+             FROM dbo.COURTS
+             WHERE manager_id = ?
+             ORDER BY court_id ASC",
+            [$activeManagerId]
+        );
+    }
+    if ($courts_refresh_query !== false) {
+        while ($row = sqlsrv_fetch_array($courts_refresh_query, SQLSRV_FETCH_ASSOC)) {
+            if (!is_array($row)) { continue; }
+            $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
+            $slotCleanList = [];
+            if ($rawAvailSlots !== '') {
+                foreach (explode(',', $rawAvailSlots) as $slotPiece) {
+                    $slotTrimmed = trim($slotPiece);
+                    if ($slotTrimmed !== '') {
+                        $slotCleanList[] = $slotTrimmed;
+                    }
+                }
+            }
+            $formattedSlots = !empty($slotCleanList) ? implode(', ', $slotCleanList) : $defaultSlotsText;
+
+            $courts[] = [
+                'court_id'        => (int) ($row['court_id'] ?? 0),
+                'manager_id'      => (int) ($row['manager_id'] ?? 0),
+                'court_name'      => (string) ($row['court_name'] ?? 'PickleSTRIKE court'),
+                'venue_location'  => (string) ($row['venue_location'] ?? 'PickleSTRIKE court'),
+                'surface_type'    => (string) ($row['surface_type'] ?? 'Indoor Hardcourt'),
+                'court_rate'      => (float) ($row['court_rate'] ?? 0),
+                'max_slots'       => max(1, min(4, (int) ($row['max_slots'] ?? 4))),
+                'status'          => (string) ($row['status'] ?? 'Available'),
+                'available_slots' => $formattedSlots
+            ];
+        }
     }
 }
-if (empty($managerCourts)) {
-    $managerCourts = $courts;
-}
+
+$managerCourts = $courts;
 
 $blockableWindows = ['All Day'];
 foreach ($managerCourts as $mc) {
@@ -499,113 +590,122 @@ foreach ($managerCourts as $mc) {
     }
 }
 
-// Load court bookings grouped by court_id (includes booking_purpose)
+// Load court bookings grouped by court_id for the active manager's courts
 $bookingsByCourt = [];
-$bSql = "SELECT b.booking_id, b.court_id, b.booking_date, b.time_slot, b.slots_booked, b.booking_purpose, b.amount, b.status,
-                u.full_name AS player_name
-         FROM dbo.COURT_BOOKINGS b
-         INNER JOIN dbo.USERS u ON b.player_id = u.user_id
-         WHERE b.status <> 'Cancelled'
-         ORDER BY b.booking_date ASC, b.booking_id ASC";
-$bookings_query = sqlsrv_query($conn, $bSql);
-if ($bookings_query !== false) {
-    while ($row = sqlsrv_fetch_array($bookings_query, SQLSRV_FETCH_ASSOC)) {
-        if (!is_array($row)) { continue; }
-        $cid = (int) ($row['court_id'] ?? 0);
-        $bDate = ($row['booking_date'] instanceof DateTimeInterface)
-            ? $row['booking_date']->format('M j, Y')
-            : (string) ($row['booking_date'] ?? '');
+if ($activeManagerId > 0) {
+    $bSql = "SELECT b.booking_id, b.court_id, b.booking_date, b.time_slot, b.slots_booked, b.booking_purpose, b.amount, b.status,
+                    u.full_name AS player_name
+             FROM dbo.COURT_BOOKINGS b
+             INNER JOIN dbo.COURTS c ON b.court_id = c.court_id
+             INNER JOIN dbo.USERS u ON b.player_id = u.user_id
+             WHERE c.manager_id = ? AND b.status <> 'Cancelled'
+             ORDER BY b.booking_date ASC, b.booking_id ASC";
+    $bookings_query = sqlsrv_query($conn, $bSql, [$activeManagerId]);
+    if ($bookings_query !== false) {
+        while ($row = sqlsrv_fetch_array($bookings_query, SQLSRV_FETCH_ASSOC)) {
+            if (!is_array($row)) { continue; }
+            $cid = (int) ($row['court_id'] ?? 0);
+            $bDate = ($row['booking_date'] instanceof DateTimeInterface)
+                ? $row['booking_date']->format('M j, Y')
+                : (string) ($row['booking_date'] ?? '');
 
-        $rawPurpose = strtolower(trim((string) ($row['booking_purpose'] ?? 'private')));
-        $purposeLabel = ($rawPurpose === 'open_play') ? 'Open Play' : 'Private';
+            $rawPurpose = strtolower(trim((string) ($row['booking_purpose'] ?? 'private')));
+            $purposeLabel = ($rawPurpose === 'open_play') ? 'Open Play' : 'Private';
 
-        $bookingsByCourt[$cid][] = [
-            'player_name'  => (string) ($row['player_name'] ?? 'Player'),
-            'booking_date' => $bDate,
-            'time_slot'    => (string) ($row['time_slot'] ?? ''),
-            'slots_booked' => max(1, min(4, (int) ($row['slots_booked'] ?? 1))),
-            'purpose'      => $purposeLabel,
-            'total_amount' => (float) ($row['amount'] ?? ($row['total_amount'] ?? 0))
-        ];
-    }
-}
-
-// Load court blockouts
-$blockouts = [];
-$blkSql = "SELECT bl.block_id, bl.court_id, bl.block_date, bl.time_window, bl.reason, c.court_name
-           FROM dbo.COURT_BLOCKOUTS bl
-           LEFT JOIN dbo.COURTS c ON bl.court_id = c.court_id
-           ORDER BY bl.block_date ASC, bl.block_id DESC";
-$blockouts_query = sqlsrv_query($conn, $blkSql);
-if ($blockouts_query !== false) {
-    while ($row = sqlsrv_fetch_array($blockouts_query, SQLSRV_FETCH_ASSOC)) {
-        if (!is_array($row)) { continue; }
-        $blDate = ($row['block_date'] instanceof DateTimeInterface)
-            ? $row['block_date']->format('Y-m-d')
-            : (string) ($row['block_date'] ?? '');
-        $blockouts[] = [
-            'block_id'    => (int) ($row['block_id'] ?? 0),
-            'court_label' => trim((string) ($row['court_name'] ?? '')) !== '' ? (string) $row['court_name'] : 'All Courts',
-            'block_date'  => $blDate,
-            'time_window' => (string) ($row['time_window'] ?? ''),
-            'reason'      => (string) ($row['reason'] ?? '')
-        ];
-    }
-}
-
-// Load open play sessions and joined tables
-$openPlays = [];
-$opSql = "SELECT s.session_id, s.manager_id, s.court_id, s.title, s.session_date, s.time_slot, s.venue_court_label, s.total_slots, s.status,
-                 u.full_name AS host_name
-          FROM dbo.OPEN_PLAY_SESSIONS s
-          LEFT JOIN dbo.USERS u ON s.manager_id = u.user_id
-          ORDER BY s.session_date ASC, s.session_id DESC";
-$openplays_query = sqlsrv_query($conn, $opSql);
-if ($openplays_query !== false) {
-    while ($row = sqlsrv_fetch_array($openplays_query, SQLSRV_FETCH_ASSOC)) {
-        if (!is_array($row)) { continue; }
-        $sid = (int) ($row['session_id'] ?? 0);
-        $sDateRaw = ($row['session_date'] instanceof DateTimeInterface)
-            ? $row['session_date']->format('Y-m-d')
-            : (string) ($row['session_date'] ?? '');
-
-        $totSlots = max(1, min(4, (int) ($row['total_slots'] ?? 4)));
-        $joinedList = [];
-        $usedSlots = 0;
-
-        $session_players_query = sqlsrv_query(
-            $conn,
-            "SELECT r.slots_reserved, u.full_name
-             FROM dbo.OPEN_PLAY_REGISTRATIONS r
-             INNER JOIN dbo.USERS u ON r.player_id = u.user_id
-             WHERE r.session_id = ? AND r.status = 'Joined'
-             ORDER BY r.reg_id ASC",
-            [$sid]
-        );
-        if ($session_players_query !== false) {
-            while ($rRow = sqlsrv_fetch_array($session_players_query, SQLSRV_FETCH_ASSOC)) {
-                if (!is_array($rRow)) { continue; }
-                $sl = max(1, min(4, (int) ($rRow['slots_reserved'] ?? 1)));
-                $usedSlots += $sl;
-                $joinedList[] = (string) ($rRow['full_name'] ?? 'Player') . ' (' . $sl . ')';
-            }
+            $bookingsByCourt[$cid][] = [
+                'player_name'  => (string) ($row['player_name'] ?? 'Player'),
+                'booking_date' => $bDate,
+                'time_slot'    => (string) ($row['time_slot'] ?? ''),
+                'slots_booked' => max(1, min(4, (int) ($row['slots_booked'] ?? 1))),
+                'purpose'      => $purposeLabel,
+                'total_amount' => (float) ($row['amount'] ?? ($row['total_amount'] ?? 0))
+            ];
         }
+    }
+}
 
-        $availSlots = max(0, $totSlots - $usedSlots);
-        $openPlays[] = [
-            'session_id'        => $sid,
-            'court_id'          => (int) ($row['court_id'] ?? 0),
-            'title'             => (string) ($row['title'] ?? 'Open Play'),
-            'session_date'      => $sDateRaw,
-            'time_slot'         => (string) ($row['time_slot'] ?? ''),
-            'venue_court_label' => trim((string) ($row['venue_court_label'] ?? '')) !== '' ? (string) $row['venue_court_label'] : 'PickleSTRIKE court',
-            'host_name'         => (string) ($row['host_name'] ?? $managerName),
-            'total_slots'       => $totSlots,
-            'used_slots'        => $usedSlots,
-            'avail_slots'       => $availSlots,
-            'joined_players'    => $joinedList,
-            'status'            => (string) ($row['status'] ?? 'Open')
-        ];
+// Load court blockouts belonging to the active manager
+$blockouts = [];
+if ($activeManagerId > 0) {
+    $blkSql = "SELECT bl.block_id, bl.court_id, bl.block_date, bl.time_window, bl.reason, c.court_name
+               FROM dbo.COURT_BLOCKOUTS bl
+               LEFT JOIN dbo.COURTS c ON bl.court_id = c.court_id
+               WHERE bl.created_by = ? OR c.manager_id = ?
+               ORDER BY bl.block_date ASC, bl.block_id DESC";
+    $blockouts_query = sqlsrv_query($conn, $blkSql, [$activeManagerId, $activeManagerId]);
+    if ($blockouts_query !== false) {
+        while ($row = sqlsrv_fetch_array($blockouts_query, SQLSRV_FETCH_ASSOC)) {
+            if (!is_array($row)) { continue; }
+            $blDate = ($row['block_date'] instanceof DateTimeInterface)
+                ? $row['block_date']->format('Y-m-d')
+                : (string) ($row['block_date'] ?? '');
+            $blockouts[] = [
+                'block_id'    => (int) ($row['block_id'] ?? 0),
+                'court_label' => trim((string) ($row['court_name'] ?? '')) !== '' ? (string) $row['court_name'] : 'All Courts',
+                'block_date'  => $blDate,
+                'time_window' => (string) ($row['time_window'] ?? ''),
+                'reason'      => (string) ($row['reason'] ?? '')
+            ];
+        }
+    }
+}
+
+// Load open play sessions belonging to the active manager
+$openPlays = [];
+if ($activeManagerId > 0) {
+    $opSql = "SELECT s.session_id, s.manager_id, s.court_id, s.title, s.session_date, s.time_slot, s.venue_court_label, s.total_slots, s.status,
+                     u.full_name AS host_name
+              FROM dbo.OPEN_PLAY_SESSIONS s
+              LEFT JOIN dbo.USERS u ON s.manager_id = u.user_id
+              WHERE s.manager_id = ?
+              ORDER BY s.session_date ASC, s.session_id DESC";
+    $openplays_query = sqlsrv_query($conn, $opSql, [$activeManagerId]);
+    if ($openplays_query !== false) {
+        while ($row = sqlsrv_fetch_array($openplays_query, SQLSRV_FETCH_ASSOC)) {
+            if (!is_array($row)) { continue; }
+            $sid = (int) ($row['session_id'] ?? 0);
+            $sDateRaw = ($row['session_date'] instanceof DateTimeInterface)
+                ? $row['session_date']->format('Y-m-d')
+                : (string) ($row['session_date'] ?? '');
+
+            $totSlots = max(1, min(4, (int) ($row['total_slots'] ?? 4)));
+            $joinedList = [];
+            $usedSlots = 0;
+
+            $session_players_query = sqlsrv_query(
+                $conn,
+                "SELECT r.slots_reserved, u.full_name
+                 FROM dbo.OPEN_PLAY_REGISTRATIONS r
+                 INNER JOIN dbo.USERS u ON r.player_id = u.user_id
+                 WHERE r.session_id = ? AND r.status = 'Joined'
+                 ORDER BY r.reg_id ASC",
+                [$sid]
+            );
+            if ($session_players_query !== false) {
+                while ($rRow = sqlsrv_fetch_array($session_players_query, SQLSRV_FETCH_ASSOC)) {
+                    if (!is_array($rRow)) { continue; }
+                    $sl = max(1, min(4, (int) ($rRow['slots_reserved'] ?? 1)));
+                    $usedSlots += $sl;
+                    $joinedList[] = (string) ($rRow['full_name'] ?? 'Player') . ' (' . $sl . ')';
+                }
+            }
+
+            $availSlots = max(0, $totSlots - $usedSlots);
+            $openPlays[] = [
+                'session_id'        => $sid,
+                'court_id'          => (int) ($row['court_id'] ?? 0),
+                'title'             => (string) ($row['title'] ?? 'Open Play'),
+                'session_date'      => $sDateRaw,
+                'time_slot'         => (string) ($row['time_slot'] ?? ''),
+                'venue_court_label' => trim((string) ($row['venue_court_label'] ?? '')) !== '' ? (string) $row['venue_court_label'] : 'PickleSTRIKE court',
+                'host_name'         => (string) ($row['host_name'] ?? $managerName),
+                'total_slots'       => $totSlots,
+                'used_slots'        => $usedSlots,
+                'avail_slots'       => $availSlots,
+                'joined_players'    => $joinedList,
+                'status'            => (string) ($row['status'] ?? 'Open')
+            ];
+        }
     }
 }
 ?>
