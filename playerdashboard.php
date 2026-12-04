@@ -11,6 +11,7 @@ if ($conn === false) {
     die(print_r(sqlsrv_errors(), true));
 }
 
+$todayIso      = date('Y-m-d');
 $postedUserId  = isset($_POST['user_id']) ? (int) $_POST['user_id'] : 0;
 $postedEmail   = trim($_POST['email'] ?? '');
 $playerName    = trim($_POST['fullname'] ?? '') !== '' ? trim($_POST['fullname']) : 'Player';
@@ -43,8 +44,93 @@ if ($userRow !== null) {
     $playerRankPts = (int) ($userRow['ranking_points'] ?? 0);
 }
 
-// Upcoming Court Bookings & Joined Open Plays
+$dashMsg  = '';
+$dashType = 'success';
+
+// Handle player confirming a match is finished + awarding fixed ranking points
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_match_finished'])) {
+    if ($postedUserId <= 0) {
+        $dashMsg  = 'Please log in with a player account to confirm a finished match.';
+        $dashType = 'warning';
+    } else {
+        $matchTitle   = trim($_POST['match_title'] ?? 'Pickleball Match');
+        $matchVenue   = trim($_POST['match_venue'] ?? 'PickleSTRIKE Court');
+        $matchDateRaw = trim($_POST['match_date'] ?? $todayIso);
+        $matchDateIso = preg_match('/^\d{4}-\d{2}-\d{2}$/', $matchDateRaw) ? $matchDateRaw : $todayIso;
+        $matchSlot    = trim($_POST['match_slot'] ?? '');
+        $outcomePick  = trim($_POST['match_outcome'] ?? 'Win');
+        $scoreNote    = trim($_POST['score_note'] ?? '');
+
+        if (!in_array($outcomePick, ['Win', 'Loss'], true)) {
+            $outcomePick = 'Win';
+        }
+
+        $pointsEarned = ($outcomePick === 'Win') ? 25 : 10;
+        $resultText   = ($outcomePick === 'Win') ? 'Won' : 'Lost';
+        if ($scoreNote !== '') {
+            $resultText .= ' (' . $scoreNote . ')';
+        }
+
+        $opponentOrCourt = $matchTitle;
+        if ($matchSlot !== '') {
+            $opponentOrCourt .= ' • ' . $matchSlot;
+        }
+
+        $receiptRef = 'CONF-' . $postedUserId . '-' . date('YmdHis');
+
+        $insMatch = sqlsrv_query(
+            $conn,
+            "INSERT INTO dbo.MATCH_HISTORY (player_id, opponent_or_court, match_date, result_summary, points_delta, receipt_ref)
+             VALUES (?, ?, ?, ?, ?, ?)",
+            [$postedUserId, $opponentOrCourt, $matchDateIso, $resultText, $pointsEarned, $receiptRef]
+        );
+        if ($insMatch === false) {
+            $insMatch = sqlsrv_query(
+                $conn,
+                "INSERT INTO dbo.MATCH_HISTORY (player_id, opponent_or_court, match_date, result_summary, points_delta)
+                 VALUES (?, ?, ?, ?, ?)",
+                [$postedUserId, $opponentOrCourt, $matchDateIso, $resultText, $pointsEarned]
+            );
+        }
+
+        if ($insMatch === false) {
+            $dashMsg  = 'Could not save finished match: ' . print_r(sqlsrv_errors(), true);
+            $dashType = 'danger';
+        } else {
+            sqlsrv_query(
+                $conn,
+                "UPDATE dbo.USERS SET ranking_points = COALESCE(ranking_points, 0) + ? WHERE user_id = ?",
+                [$pointsEarned, $postedUserId]
+            );
+            $playerRankPts += $pointsEarned;
+            $dashMsg  = 'Match confirmed (' . htmlspecialchars($resultText, ENT_QUOTES, 'UTF-8') . '), moved to Past Activity, and awarded +' . $pointsEarned . ' ranking points.';
+            $dashType = 'success';
+        }
+    }
+}
+
+// Collect existing match dates/titles so already-confirmed sessions don't stay in Upcoming
+$confirmedMatchKeys = [];
+if ($postedUserId > 0) {
+    $chkSql = "SELECT opponent_or_court, match_date FROM dbo.MATCH_HISTORY WHERE player_id = ?";
+    $chkStmt = sqlsrv_query($conn, $chkSql, [$postedUserId]);
+    if ($chkStmt !== false) {
+        while ($chkRow = sqlsrv_fetch_array($chkStmt, SQLSRV_FETCH_ASSOC)) {
+            $cDateIso = ($chkRow['match_date'] instanceof DateTimeInterface)
+                ? $chkRow['match_date']->format('Y-m-d')
+                : substr((string) ($chkRow['match_date'] ?? ''), 0, 10);
+            $cTitleLow = strtolower(trim((string) ($chkRow['opponent_or_court'] ?? '')));
+            if ($cDateIso !== '' && $cTitleLow !== '') {
+                $confirmedMatchKeys[$cDateIso . '|' . $cTitleLow] = true;
+            }
+        }
+    }
+}
+
+// Upcoming (>= today) vs Past (< today) Court Bookings & Joined Open Plays
 $upcomingBookings = [];
+$pastBookings     = [];
+
 if ($postedUserId > 0) {
     $cbSql = "SELECT cb.booking_id, cb.booking_date, cb.time_slot, cb.slots_booked, cb.booking_purpose, cb.amount, cb.status,
                      c.court_name, c.venue_location
@@ -55,17 +141,38 @@ if ($postedUserId > 0) {
     $cbStmt = sqlsrv_query($conn, $cbSql, [$postedUserId]);
     if ($cbStmt !== false) {
         while ($r = sqlsrv_fetch_array($cbStmt, SQLSRV_FETCH_ASSOC)) {
+            $dateIso = ($r['booking_date'] instanceof DateTimeInterface)
+                ? $r['booking_date']->format('Y-m-d')
+                : substr((string) ($r['booking_date'] ?? ''), 0, 10);
             $dateStr = ($r['booking_date'] instanceof DateTimeInterface)
                 ? $r['booking_date']->format('M j, Y')
                 : (string) ($r['booking_date'] ?? '');
-            $purpose = strtolower((string) ($r['booking_purpose'] ?? 'personal')) === 'open_play' ? 'Open Play' : 'Personal';
-            $upcomingBookings[] = [
-                'type'     => 'Court Rental (' . $purpose . ')',
-                'title'    => (string) ($r['court_name'] ?? 'PickleSTRIKE Court'),
-                'schedule' => $dateStr . ' • ' . (string) ($r['time_slot'] ?? ''),
-                'detail'   => (string) ($r['venue_location'] ?? '') . ' • Slots: ' . (int) ($r['slots_booked'] ?? 1) . ' • ₱' . number_format((float) ($r['amount'] ?? 0), 2),
-                'status'   => (string) ($r['status'] ?? 'Confirmed')
+
+            $courtTitle = (string) ($r['court_name'] ?? 'PickleSTRIKE Court');
+            $slotText   = (string) ($r['time_slot'] ?? '');
+            $purpose    = strtolower((string) ($r['booking_purpose'] ?? 'personal')) === 'open_play' ? 'Open Play' : 'Personal';
+
+            $matchKeyA = strtolower(trim($dateIso . '|' . $courtTitle));
+            $matchKeyB = strtolower(trim($dateIso . '|' . $courtTitle . ' • ' . $slotText));
+            $alreadyConfirmed = isset($confirmedMatchKeys[$matchKeyA]) || isset($confirmedMatchKeys[$matchKeyB]);
+
+            $item = [
+                'type'       => 'Court Rental (' . $purpose . ')',
+                'title'      => $courtTitle,
+                'date_iso'   => ($dateIso !== '') ? $dateIso : $todayIso,
+                'time_slot'  => $slotText,
+                'venue_name' => (string) ($r['venue_location'] ?? 'PickleSTRIKE Court'),
+                'schedule'   => $dateStr . ' • ' . $slotText,
+                'detail'     => (string) ($r['venue_location'] ?? '') . ' • Slots: ' . (int) ($r['slots_booked'] ?? 1) . ' • ₱' . number_format((float) ($r['amount'] ?? 0), 2),
+                'status'     => (string) ($r['status'] ?? 'Confirmed')
             ];
+
+            if ($dateIso !== '' && $dateIso < $todayIso) {
+                $item['status'] = 'Completed (Past Date)';
+                $pastBookings[] = $item;
+            } elseif (!$alreadyConfirmed) {
+                $upcomingBookings[] = $item;
+            }
         }
     }
 
@@ -77,21 +184,43 @@ if ($postedUserId > 0) {
     $opStmt = sqlsrv_query($conn, $opSql, [$postedUserId]);
     if ($opStmt !== false) {
         while ($r = sqlsrv_fetch_array($opStmt, SQLSRV_FETCH_ASSOC)) {
+            $sDateIso = ($r['session_date'] instanceof DateTimeInterface)
+                ? $r['session_date']->format('Y-m-d')
+                : substr((string) ($r['session_date'] ?? ''), 0, 10);
             $sDate = ($r['session_date'] instanceof DateTimeInterface)
                 ? $r['session_date']->format('M j, Y')
                 : (string) ($r['session_date'] ?? '');
-            $upcomingBookings[] = [
-                'type'     => 'Joined Open Play',
-                'title'    => (string) ($r['title'] ?? 'Open Play Session'),
-                'schedule' => $sDate . ' • ' . (string) ($r['time_slot'] ?? ''),
-                'detail'   => (string) ($r['venue_court_label'] ?? 'PickleSTRIKE Court'),
-                'status'   => (string) ($r['status'] ?? 'Joined')
+
+            $opTitle  = (string) ($r['title'] ?? 'Open Play Session');
+            $opSlot   = (string) ($r['time_slot'] ?? '');
+            $opVenue  = (string) ($r['venue_court_label'] ?? 'PickleSTRIKE Court');
+
+            $matchKeyA = strtolower(trim($sDateIso . '|' . $opTitle));
+            $matchKeyB = strtolower(trim($sDateIso . '|' . $opTitle . ' • ' . $opSlot));
+            $alreadyConfirmed = isset($confirmedMatchKeys[$matchKeyA]) || isset($confirmedMatchKeys[$matchKeyB]);
+
+            $item = [
+                'type'       => 'Joined Open Play',
+                'title'      => $opTitle,
+                'date_iso'   => ($sDateIso !== '') ? $sDateIso : $todayIso,
+                'time_slot'  => $opSlot,
+                'venue_name' => $opVenue,
+                'schedule'   => $sDate . ' • ' . $opSlot,
+                'detail'     => $opVenue,
+                'status'     => (string) ($r['status'] ?? 'Joined')
             ];
+
+            if ($sDateIso !== '' && $sDateIso < $todayIso) {
+                $item['status'] = 'Completed (Past Date)';
+                $pastBookings[] = $item;
+            } elseif (!$alreadyConfirmed) {
+                $upcomingBookings[] = $item;
+            }
         }
     }
 }
 
-// Past Activity (maximum of 3 from MATCH_HISTORY)
+// Past Activity items from MATCH_HISTORY (up to 3 shown alongside past-date bookings)
 $recentMatches = [];
 if ($postedUserId > 0) {
     $mSql = "SELECT TOP (3) match_id, opponent_or_court, match_date, result_summary, points_delta
@@ -113,6 +242,31 @@ if ($postedUserId > 0) {
         }
     }
 }
+
+$pastActivityFeed = [];
+foreach ($recentMatches as $rm) {
+    $pastActivityFeed[] = [
+        'badge'    => 'Confirmed Match',
+        'title'    => $rm['opponent_or_court'],
+        'date_str' => $rm['match_date'],
+        'right_a'  => $rm['result_summary'],
+        'right_b'  => ($rm['points_delta'] >= 0 ? '+' : '') . (int) $rm['points_delta'] . ' pts',
+        'is_pts'   => true
+    ];
+}
+foreach ($pastBookings as $pb) {
+    if (count($pastActivityFeed) >= 3) {
+        break;
+    }
+    $pastActivityFeed[] = [
+        'badge'    => $pb['type'],
+        'title'    => $pb['title'],
+        'date_str' => $pb['schedule'] . ' • ' . $pb['detail'],
+        'right_a'  => $pb['status'],
+        'right_b'  => 'Past Date',
+        'is_pts'   => false
+    ];
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -123,7 +277,6 @@ if ($postedUserId > 0) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65" crossorigin="anonymous">
     <link rel="stylesheet" href="playerdashboardstyle.css">
     <link rel="stylesheet" href="theme.css">
-    
 </head>
 <body class="bg-light d-flex flex-column min-vh-100">
 
@@ -208,6 +361,12 @@ if ($postedUserId > 0) {
             </div>
         </div>
 
+        <?php if ($dashMsg !== ''): ?>
+            <div class="alert alert-<?php echo htmlspecialchars($dashType, ENT_QUOTES, 'UTF-8'); ?> shadow-sm mb-4" role="alert">
+                <?php echo $dashMsg; ?>
+            </div>
+        <?php endif; ?>
+
         <!-- Services Section -->
         <section class="mb-5">
             <h2 class="h4 fw-bold mb-4">Services</h2>
@@ -251,7 +410,7 @@ if ($postedUserId > 0) {
                                         <input type="hidden" name="fullname" value="<?php echo htmlspecialchars($playerName, ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="email" value="<?php echo htmlspecialchars($playerEmail, ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="skillLevel" value="<?php echo htmlspecialchars($playerSkill, ENT_QUOTES, 'UTF-8'); ?>">
-                                        <button type="submit" class="btn btn-outline-dark">Ranking</button>
+                                        <button type="submit" class="btn btn-success">Ranking</button>
                                     </form>
                                 </div>
                             </div>
@@ -274,7 +433,7 @@ if ($postedUserId > 0) {
                                         <input type="hidden" name="fullname" value="<?php echo htmlspecialchars($playerName, ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="email" value="<?php echo htmlspecialchars($playerEmail, ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="skillLevel" value="<?php echo htmlspecialchars($playerSkill, ENT_QUOTES, 'UTF-8'); ?>">
-                                        <button type="submit" class="btn btn-outline-dark">Book Court</button>
+                                        <button type="submit" class="btn btn-success">Book Court</button>
                                     </form>
                                 </div>
                             </div>
@@ -305,14 +464,42 @@ if ($postedUserId > 0) {
                         </div>
                     <?php else: ?>
                         <?php foreach ($upcomingBookings as $b): ?>
-                            <div class="list-group-item p-3 p-md-4 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
-                                <div>
-                                    <span class="badge bg-success mb-1"><?php echo htmlspecialchars($b['type'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                    <div class="fw-semibold"><?php echo htmlspecialchars($b['title'], ENT_QUOTES, 'UTF-8'); ?></div>
-                                    <div class="small text-muted"><?php echo htmlspecialchars($b['schedule'], ENT_QUOTES, 'UTF-8'); ?></div>
-                                    <div class="small text-muted"><?php echo htmlspecialchars($b['detail'], ENT_QUOTES, 'UTF-8'); ?></div>
+                            <div class="list-group-item p-3 p-md-4">
+                                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                                    <div>
+                                        <span class="badge bg-success mb-1"><?php echo htmlspecialchars($b['type'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                        <div class="fw-semibold"><?php echo htmlspecialchars($b['title'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="small text-muted"><?php echo htmlspecialchars($b['schedule'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="small text-muted"><?php echo htmlspecialchars($b['detail'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                    </div>
+                                    <span class="badge bg-dark align-self-start align-self-sm-center"><?php echo htmlspecialchars($b['status'], ENT_QUOTES, 'UTF-8'); ?></span>
                                 </div>
-                                <span class="badge bg-dark align-self-start align-self-sm-center"><?php echo htmlspecialchars($b['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+
+                                <form method="POST" action="playerdashboard.php" class="row g-2 mt-2 pt-2 border-top align-items-center">
+                                    <input type="hidden" name="user_id" value="<?php echo (int) $postedUserId; ?>">
+                                    <input type="hidden" name="fullname" value="<?php echo htmlspecialchars($playerName, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="email" value="<?php echo htmlspecialchars($playerEmail, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="skillLevel" value="<?php echo htmlspecialchars($playerSkill, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="match_title" value="<?php echo htmlspecialchars($b['title'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="match_venue" value="<?php echo htmlspecialchars($b['venue_name'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="match_date" value="<?php echo htmlspecialchars($b['date_iso'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="match_slot" value="<?php echo htmlspecialchars($b['time_slot'], ENT_QUOTES, 'UTF-8'); ?>">
+
+                                    <div class="col-sm-3">
+                                        <select name="match_outcome" class="form-select form-select-sm" aria-label="Match Outcome">
+                                            <option value="Win">Win (+25 pts)</option>
+                                            <option value="Loss">Loss (+10 pts)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-sm-5">
+                                        <input type="text" name="score_note" class="form-control form-control-sm" placeholder="Score / note (optional, e.g., 11-7)">
+                                    </div>
+                                    <div class="col-sm-4">
+                                        <button type="submit" name="confirm_match_finished" value="1" class="btn btn-outline-success btn-sm w-100">
+                                            Confirm Match Finished
+                                        </button>
+                                    </div>
+                                </form>
                             </div>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -335,21 +522,22 @@ if ($postedUserId > 0) {
 
             <div class="card border-0 shadow-sm">
                 <div class="list-group list-group-flush">
-                    <?php if (empty($recentMatches)): ?>
+                    <?php if (empty($pastActivityFeed)): ?>
                         <div class="list-group-item p-4 text-muted small">
-                            No recent match activity recorded yet.
+                            No past match or session activity yet.
                         </div>
                     <?php else: ?>
-                        <?php foreach ($recentMatches as $m): ?>
+                        <?php foreach ($pastActivityFeed as $pa): ?>
                             <div class="list-group-item p-3 p-md-4 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
                                 <div>
-                                    <div class="fw-semibold"><?php echo htmlspecialchars($m['opponent_or_court'], ENT_QUOTES, 'UTF-8'); ?></div>
-                                    <div class="small text-muted"><?php echo htmlspecialchars($m['match_date'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                    <span class="badge bg-secondary mb-1"><?php echo htmlspecialchars($pa['badge'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <div class="fw-semibold"><?php echo htmlspecialchars($pa['title'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                    <div class="small text-muted"><?php echo htmlspecialchars($pa['date_str'], ENT_QUOTES, 'UTF-8'); ?></div>
                                 </div>
                                 <div class="text-sm-end">
-                                    <span class="fw-semibold"><?php echo htmlspecialchars($m['result_summary'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                    <div class="small text-success">
-                                        <?php echo ($m['points_delta'] >= 0 ? '+' : '') . (int) $m['points_delta']; ?> pts
+                                    <span class="fw-semibold"><?php echo htmlspecialchars($pa['right_a'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <div class="small <?php echo !empty($pa['is_pts']) ? 'text-success' : 'text-muted'; ?>">
+                                        <?php echo htmlspecialchars($pa['right_b'], ENT_QUOTES, 'UTF-8'); ?>
                                     </div>
                                 </div>
                             </div>

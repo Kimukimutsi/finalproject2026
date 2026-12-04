@@ -11,6 +11,7 @@ if ($conn === false) {
     die(print_r(sqlsrv_errors(), true));
 }
 
+$defaultSlotsText = "8:00 AM – 9:00 AM, 9:00 AM – 10:00 AM, 1:00 PM – 2:00 PM, 2:00 PM – 3:00 PM, 4:00 PM – 5:00 PM";
 
 $postedUserId = isset($_POST['user_id']) ? (int) $_POST['user_id'] : 0;
 $managerName  = trim($_POST['fullname'] ?? '') !== '' ? trim($_POST['fullname']) : 'Venue Manager';
@@ -31,10 +32,67 @@ if ($activeManagerId <= 0) {
     }
 }
 
+// Load courts from dbo.COURTS first so blockout validation & dropdowns know set available times
+$courts = [];
+$cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
+if ($cStmt === false) {
+    $cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
+}
+if ($cStmt !== false) {
+    while ($row = sqlsrv_fetch_array($cStmt, SQLSRV_FETCH_ASSOC)) {
+        if (!is_array($row)) { continue; }
+        $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
+        $slotCleanList = [];
+        if ($rawAvailSlots !== '') {
+            foreach (explode(',', $rawAvailSlots) as $slotPiece) {
+                $slotTrimmed = trim($slotPiece);
+                if ($slotTrimmed !== '') {
+                    $slotCleanList[] = $slotTrimmed;
+                }
+            }
+        }
+        $formattedSlots = !empty($slotCleanList) ? implode(', ', $slotCleanList) : $defaultSlotsText;
+
+        $courts[] = [
+            'court_id'        => (int) ($row['court_id'] ?? 0),
+            'manager_id'      => (int) ($row['manager_id'] ?? 0),
+            'court_name'      => (string) ($row['court_name'] ?? 'PickleSTRIKE court'),
+            'venue_location'  => (string) ($row['venue_location'] ?? 'PickleSTRIKE court'),
+            'surface_type'    => (string) ($row['surface_type'] ?? 'Indoor Hardcourt'),
+            'court_rate'      => (float) ($row['court_rate'] ?? 0),
+            'max_slots'       => max(1, min(4, (int) ($row['max_slots'] ?? 4))),
+            'status'          => (string) ($row['status'] ?? 'Available'),
+            'available_slots' => $formattedSlots
+        ];
+    }
+}
+
+// Courts belonging to the active manager (falls back to all loaded courts if none match manager_id)
+$managerCourts = [];
+foreach ($courts as $c) {
+    if ((int) ($c['manager_id'] ?? 0) === (int) $activeManagerId) {
+        $managerCourts[] = $c;
+    }
+}
+if (empty($managerCourts)) {
+    $managerCourts = $courts;
+}
+
+// Build selectable time windows from the manager's courts' available_slots
+$blockableWindows = ['All Day'];
+foreach ($managerCourts as $mc) {
+    foreach (explode(',', (string) ($mc['available_slots'] ?? '')) as $slotItem) {
+        $slotTrim = trim($slotItem);
+        if ($slotTrim !== '' && !in_array($slotTrim, $blockableWindows, true)) {
+            $blockableWindows[] = $slotTrim;
+        }
+    }
+}
+
 $feedbackMsg  = '';
 $feedbackType = 'success';
 
-//$_POST actions for Courts, Blackouts, and Open Play Sessions
+// $_POST actions for Courts, Blackouts, and Open Play Sessions
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     $action = trim((string) $_POST['mgr_action']);
 
@@ -48,6 +106,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         $rate      = isset($_POST['court_rate']) ? (float) $_POST['court_rate'] : 0;
         $maxSlots  = isset($_POST['max_slots']) ? (int) $_POST['max_slots'] : 4;
         $status    = trim($_POST['status'] ?? 'Available');
+
+        $rawSlotsInput = trim((string) ($_POST['available_slots'] ?? $defaultSlotsText));
+        $slotPartsList = [];
+        if ($rawSlotsInput !== '') {
+            foreach (explode(',', $rawSlotsInput) as $slotPiece) {
+                $slotTrimmed = trim($slotPiece);
+                if ($slotTrimmed !== '') {
+                    $slotPartsList[] = $slotTrimmed;
+                }
+            }
+        }
+        $availableSlots = !empty($slotPartsList) ? implode(', ', $slotPartsList) : $defaultSlotsText;
 
         if ($maxSlots < 1) { $maxSlots = 1; }
         if ($maxSlots > 4) { $maxSlots = 4; }
@@ -94,9 +164,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                 $feedbackMsg  = 'Please enter court name, venue location, and a rate of at least ₱50.';
                 $feedbackType = 'warning';
             } else {
-                $insSql = "INSERT INTO dbo.COURTS (manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-                $insStmt = sqlsrv_query($conn, $insSql, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status, $imgPathToSave]);
+                $insSql = "INSERT INTO dbo.COURTS (manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path, available_slots)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                $insStmt = sqlsrv_query($conn, $insSql, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status, $imgPathToSave, $availableSlots]);
+                if ($insStmt === false) {
+                    $insSqlNoSlots = "INSERT INTO dbo.COURTS (manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path)
+                                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                    $insStmt = sqlsrv_query($conn, $insSqlNoSlots, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status, $imgPathToSave]);
+                }
                 if ($insStmt === false) {
                     $insSqlFallback = "INSERT INTO dbo.COURTS (manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status)
                                        VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -120,6 +195,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         $rate      = isset($_POST['court_rate']) ? (float) $_POST['court_rate'] : 0;
         $maxSlots  = isset($_POST['max_slots']) ? (int) $_POST['max_slots'] : 4;
         $status    = trim($_POST['status'] ?? 'Available');
+
+        $rawSlotsInput = trim((string) ($_POST['available_slots'] ?? $defaultSlotsText));
+        $slotPartsList = [];
+        if ($rawSlotsInput !== '') {
+            foreach (explode(',', $rawSlotsInput) as $slotPiece) {
+                $slotTrimmed = trim($slotPiece);
+                if ($slotTrimmed !== '') {
+                    $slotPartsList[] = $slotTrimmed;
+                }
+            }
+        }
+        $availableSlots = !empty($slotPartsList) ? implode(', ', $slotPartsList) : $defaultSlotsText;
 
         if ($maxSlots < 1) { $maxSlots = 1; }
         if ($maxSlots > 4) { $maxSlots = 4; }
@@ -172,18 +259,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                     $uStmt = sqlsrv_query(
                         $conn,
                         "UPDATE dbo.COURTS
-                         SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, court_image_path = ?
+                         SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, court_image_path = ?, available_slots = ?
                          WHERE court_id = ?",
-                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $courtId]
+                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $availableSlots, $courtId]
                     );
+                    if ($uStmt === false) {
+                        $uStmt = sqlsrv_query(
+                            $conn,
+                            "UPDATE dbo.COURTS
+                             SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, court_image_path = ?
+                             WHERE court_id = ?",
+                            [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $courtId]
+                        );
+                    }
                 } else {
                     $uStmt = sqlsrv_query(
                         $conn,
                         "UPDATE dbo.COURTS
-                         SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?
+                         SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, available_slots = ?
                          WHERE court_id = ?",
-                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $courtId]
+                        [$courtName, $location, $surface, $rate, $maxSlots, $status, $availableSlots, $courtId]
                     );
+                    if ($uStmt === false) {
+                        $uStmt = sqlsrv_query(
+                            $conn,
+                            "UPDATE dbo.COURTS
+                             SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?
+                             WHERE court_id = ?",
+                            [$courtName, $location, $surface, $rate, $maxSlots, $status, $courtId]
+                        );
+                    }
                 }
 
                 if ($uStmt === false) {
@@ -230,6 +335,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         if ($blockDate === '' || $timeWindow === '' || $reason === '') {
             $feedbackMsg  = 'Please fill in block date, time window, and reason.';
             $feedbackType = 'warning';
+        } elseif (!in_array($timeWindow, $blockableWindows, true)) {
+            $feedbackMsg  = 'Please choose a valid time window from the court’s available hours.';
+            $feedbackType = 'warning';
         } else {
             $bStmt = sqlsrv_query(
                 $conn,
@@ -268,8 +376,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         } else {
             $opStmt = sqlsrv_query(
                 $conn,
-                "INSERT INTO dbo.OPEN_PLAY_SESSIONS (host_user_id, court_id, title, session_date, time_slot, venue_court_label, total_slots, booked_slots, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'Open')",
+                "INSERT INTO dbo.OPEN_PLAY_SESSIONS (manager_id, court_id, title, session_date, time_slot, venue_court_label, total_slots, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'Open')",
                 [$activeManagerId, $courtId, $title, $sessionDate, $timeSlot, $venueLabel, $totalSlots]
             );
             if ($opStmt === false) {
@@ -305,13 +413,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
             $eStmt = sqlsrv_query(
                 $conn,
                 "UPDATE dbo.OPEN_PLAY_SESSIONS
-                 SET title = ?, session_date = ?, time_slot = ?, venue_court_label = ?, total_slots = ?, booked_slots = ?, status = ?
+                 SET title = ?, session_date = ?, time_slot = ?, venue_court_label = ?, total_slots = ?, status = ?
                  WHERE session_id = ?",
-                [$title, $sessionDate, $timeSlot, $venueLabel, $totalSlots, $usedSlots, $newStatus, $sessionId]
+                [$title, $sessionDate, $timeSlot, $venueLabel, $totalSlots, $newStatus, $sessionId]
             );
             if ($eStmt !== false) {
                 $feedbackMsg  = 'Open play session updated.';
                 $feedbackType = 'success';
+            } else {
+                $feedbackMsg  = 'Could not update open play session: ' . print_r(sqlsrv_errors(), true);
+                $feedbackType = 'danger';
             }
         }
     } elseif ($action === 'delete_openplay') {
@@ -327,21 +438,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     }
 }
 
-// Load courts from dbo.COURTS
+// Refresh courts & manager courts after any $_POST action
 $courts = [];
-$cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
+$cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
+if ($cStmt === false) {
+    $cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
+}
 if ($cStmt !== false) {
     while ($row = sqlsrv_fetch_array($cStmt, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) { continue; }
+        $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
+        $slotCleanList = [];
+        if ($rawAvailSlots !== '') {
+            foreach (explode(',', $rawAvailSlots) as $slotPiece) {
+                $slotTrimmed = trim($slotPiece);
+                if ($slotTrimmed !== '') {
+                    $slotCleanList[] = $slotTrimmed;
+                }
+            }
+        }
+        $formattedSlots = !empty($slotCleanList) ? implode(', ', $slotCleanList) : $defaultSlotsText;
+
         $courts[] = [
-            'court_id'       => (int) ($row['court_id'] ?? 0),
-            'court_name'     => (string) ($row['court_name'] ?? 'PickleSTRIKE court'),
-            'venue_location' => (string) ($row['venue_location'] ?? 'PickleSTRIKE court'),
-            'surface_type'   => (string) ($row['surface_type'] ?? 'Indoor Hardcourt'),
-            'court_rate'     => (float) ($row['court_rate'] ?? 0),
-            'max_slots'      => max(1, min(4, (int) ($row['max_slots'] ?? 4))),
-            'status'         => (string) ($row['status'] ?? 'Available')
+            'court_id'        => (int) ($row['court_id'] ?? 0),
+            'manager_id'      => (int) ($row['manager_id'] ?? 0),
+            'court_name'      => (string) ($row['court_name'] ?? 'PickleSTRIKE court'),
+            'venue_location'  => (string) ($row['venue_location'] ?? 'PickleSTRIKE court'),
+            'surface_type'    => (string) ($row['surface_type'] ?? 'Indoor Hardcourt'),
+            'court_rate'      => (float) ($row['court_rate'] ?? 0),
+            'max_slots'       => max(1, min(4, (int) ($row['max_slots'] ?? 4))),
+            'status'          => (string) ($row['status'] ?? 'Available'),
+            'available_slots' => $formattedSlots
         ];
+    }
+}
+
+$managerCourts = [];
+foreach ($courts as $c) {
+    if ((int) ($c['manager_id'] ?? 0) === (int) $activeManagerId) {
+        $managerCourts[] = $c;
+    }
+}
+if (empty($managerCourts)) {
+    $managerCourts = $courts;
+}
+
+$blockableWindows = ['All Day'];
+foreach ($managerCourts as $mc) {
+    foreach (explode(',', (string) ($mc['available_slots'] ?? '')) as $slotItem) {
+        $slotTrim = trim($slotItem);
+        if ($slotTrim !== '' && !in_array($slotTrim, $blockableWindows, true)) {
+            $blockableWindows[] = $slotTrim;
+        }
     }
 }
 
@@ -371,7 +519,7 @@ if ($bStmt !== false) {
             'time_slot'    => (string) ($row['time_slot'] ?? ''),
             'slots_booked' => max(1, min(4, (int) ($row['slots_booked'] ?? 1))),
             'purpose'      => $purposeLabel,
-            'total_amount' => (float) ($row['total_amount'] ?? 0)
+            'total_amount' => (float) ($row['amount'] ?? ($row['total_amount'] ?? 0))
         ];
     }
 }
@@ -401,10 +549,10 @@ if ($blkStmt !== false) {
 
 // Load open play sessions and joined tables
 $openPlays = [];
-$opSql = "SELECT s.session_id, s.court_id, s.title, s.session_date, s.time_slot, s.venue_court_label, s.total_slots, s.status,
+$opSql = "SELECT s.session_id, s.manager_id, s.court_id, s.title, s.session_date, s.time_slot, s.venue_court_label, s.total_slots, s.status,
                  u.full_name AS host_name
           FROM dbo.OPEN_PLAY_SESSIONS s
-          LEFT JOIN dbo.USERS u ON s.host_user_id = u.user_id
+          LEFT JOIN dbo.USERS u ON s.manager_id = u.user_id
           ORDER BY s.session_date ASC, s.session_id DESC";
 $opStmt = sqlsrv_query($conn, $opSql);
 if ($opStmt !== false) {
@@ -464,7 +612,6 @@ if ($opStmt !== false) {
     <title>PickleStrike | Manager Dashboard</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65" crossorigin="anonymous">
     <link rel="stylesheet" href="theme.css">
-
 </head>
 <body class="bg-light d-flex flex-column min-vh-100">
 
@@ -487,7 +634,7 @@ if ($opStmt !== false) {
                             <input type="hidden" name="user_id" value="<?php echo (int) $activeManagerId; ?>">
                             <input type="hidden" name="fullname" value="<?php echo htmlspecialchars($managerName, ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="email" value="<?php echo htmlspecialchars($managerEmail, ENT_QUOTES, 'UTF-8'); ?>">
-                            <button type="submit" class="nav-link active btn btn-link text-decoration-none px-2">Manager Dashboard</button>
+                            <button type="submit" class="nav-link active btn btn-link text-decoration-none px-2">Dashboard</button>
                         </form>
                     </li>
                     <li class="nav-item">
@@ -566,6 +713,11 @@ if ($opStmt !== false) {
                         <label for="courtImage" class="form-label small fw-semibold mb-1">Court Photo (JPG/PNG)</label>
                         <input type="file" id="courtImage" name="court_image" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
                     </div>
+                    <div class="col-md-10">
+                        <label for="availableSlotsInput" class="form-label small fw-semibold mb-1">Available Time Slots for Booking (comma-separated)</label>
+                        <input type="text" id="availableSlotsInput" name="available_slots" class="form-control form-control-sm"
+                               value="<?php echo htmlspecialchars($defaultSlotsText, ENT_QUOTES, 'UTF-8'); ?>" required>
+                    </div>
                     <div class="col-md-2 d-flex align-items-end">
                         <button type="submit" class="btn btn-dark btn-sm w-100">Add Court</button>
                     </div>
@@ -597,6 +749,9 @@ if ($opStmt !== false) {
                                             <?php echo htmlspecialchars((string) $c['surface_type'], ENT_QUOTES, 'UTF-8'); ?> &bull;
                                             <strong>₱<?php echo number_format((float) $c['court_rate'], 2); ?></strong> / court &bull;
                                             Slots: <strong><?php echo (int) $availBookSlots; ?> available</strong> / <?php echo (int) $c['max_slots']; ?> max
+                                        </div>
+                                        <div class="small text-muted mt-1">
+                                            Booking Times: <strong><?php echo htmlspecialchars((string) $c['available_slots'], ENT_QUOTES, 'UTF-8'); ?></strong>
                                         </div>
                                     </div>
                                     <div class="d-flex flex-wrap gap-2">
@@ -678,11 +833,16 @@ if ($opStmt !== false) {
                                             <option value="Maintenance" <?php echo $c['status'] === 'Maintenance' ? 'selected' : ''; ?>>Maintenance</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-9">
+                                    <div class="col-md-6">
+                                        <label class="form-label small mb-0">Available Time Slots (comma-separated)</label>
+                                        <input type="text" name="available_slots" class="form-control form-control-sm"
+                                               value="<?php echo htmlspecialchars((string) $c['available_slots'], ENT_QUOTES, 'UTF-8'); ?>" required>
+                                    </div>
+                                    <div class="col-md-4">
                                         <label class="form-label small mb-0">Replace Photo (JPG/PNG, Optional)</label>
                                         <input type="file" name="court_image" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
                                     </div>
-                                    <div class="col-md-3">
+                                    <div class="col-md-2">
                                         <button type="submit" class="btn btn-outline-dark btn-sm w-100">Update Court</button>
                                     </div>
                                 </form>
@@ -830,7 +990,7 @@ if ($opStmt !== false) {
                         <label for="blockCourt" class="form-label small fw-semibold mb-1">Court</label>
                         <select id="blockCourt" name="block_court_id" class="form-select form-select-sm">
                             <option value="all">All Courts</option>
-                            <?php foreach ($courts as $c): ?>
+                            <?php foreach ($managerCourts as $c): ?>
                                 <option value="<?php echo (int) $c['court_id']; ?>"><?php echo htmlspecialchars((string) $c['court_name'], ENT_QUOTES, 'UTF-8'); ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -841,7 +1001,13 @@ if ($opStmt !== false) {
                     </div>
                     <div class="col-md-3">
                         <label for="blockWindow" class="form-label small fw-semibold mb-1">Time Window</label>
-                        <input type="text" id="blockWindow" name="time_window" class="form-control form-control-sm" placeholder="8:00 AM – 9:00 AM" required>
+                        <select id="blockWindow" name="time_window" class="form-select form-select-sm" required>
+                            <?php foreach ($blockableWindows as $winOpt): ?>
+                                <option value="<?php echo htmlspecialchars((string) $winOpt, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <?php echo htmlspecialchars((string) $winOpt, ENT_QUOTES, 'UTF-8'); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="col-md-2">
                         <label for="blockReason" class="form-label small fw-semibold mb-1">Reason</label>

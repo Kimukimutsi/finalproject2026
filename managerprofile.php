@@ -278,7 +278,7 @@ $idImgSrc = str_replace('\\', '/', $profile['id_upload_path']);
                             <input type="hidden" name="user_id" value="<?php echo (int) $profile['user_id']; ?>">
                             <input type="hidden" name="fullname" value="<?php echo htmlspecialchars($profile['full_name'], ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="email" value="<?php echo htmlspecialchars($profile['email'], ENT_QUOTES, 'UTF-8'); ?>">
-                            <button type="submit" class="nav-link btn btn-link text-decoration-none px-2">Manager Dashboard</button>
+                            <button type="submit" class="nav-link btn btn-link text-decoration-none px-2">Dashboard</button>
                         </form>
                     </li>
                     <li class="nav-item">

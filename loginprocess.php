@@ -11,15 +11,17 @@ if ($conn === false) {
     die(print_r(sqlsrv_errors(), true));
 }
 
-$loginError = '';
-$authenticatedUser = null;
-$targetDashboard = '';
-$targetLabel = '';
+$loginError = ''; // Initialize the login error message
+$authenticatedUser = null; // Initialize the authenticated user data
+$targetDashboard = ''; // Initialize the target dashboard URL
+$targetLabel = ''; // Initialize the target button label
 
+//saves the user data to the session if login is successful
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $email = isset($_POST['email']) ? trim($_POST['email']) : '';
     $password = isset($_POST['password']) ? $_POST['password'] : '';
 
+    // Validate email and password inputs
     if ($email === '' || $password === '') {
         $loginError = 'Please enter both your email address and password.';
     } else {
@@ -46,6 +48,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $userEmail = trim((string) ($row['email'] ?? $email));
                 $skillLevel = trim((string) ($row['skill_level'] ?? ''));
 
+                //checks the role of the user and sets the target dashboard and label accordingly
+
+                //if role is venue owner/manager
                 if ($rawRole === 'venue_owner' || $rawRole === 'admin' || $rawRole === 'manager') {
                     $targetDashboard = 'managerdashboard.php';
                     $targetLabel = 'Continue to Manager Dashboard';
@@ -56,6 +61,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         'role'       => 'venue_owner',
                         'skillLevel' => ''
                     ];
+                //if role is player
                 } elseif ($rawRole === 'player') {
                     $targetDashboard = 'playerdashboard.php';
                     $targetLabel = 'Continue to Player Dashboard';
@@ -67,7 +73,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         'skillLevel' => $skillLevel !== '' ? $skillLevel : 'Intermediate'
                     ];
                 } else {
-                    $loginError = 'Your account role is not recognized. Please contact support or register again.';
+                    $loginError = 'Your account role is not recognized. Please register again.';
                 }
             } else {
                 $loginError = 'Invalid email address or password.';
@@ -81,6 +87,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 }
 
 ?>
+<!-- shows if the login is successful or not and redirects to the appropriate dashboard if successful -->
 <!DOCTYPE html>
 <html lang="en">
 <head>

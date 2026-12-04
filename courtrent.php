@@ -11,15 +11,23 @@ if ($conn === false) {
     die(print_r(sqlsrv_errors(), true));
 }
 
+$defaultSlots = [
+    "8:00 AM – 9:00 AM",
+    "9:00 AM – 10:00 AM",
+    "1:00 PM – 2:00 PM",
+    "2:00 PM – 3:00 PM",
+    "4:00 PM – 5:00 PM"
+];
+
 $postedUserId = isset($_POST['user_id']) ? (int) $_POST['user_id'] : 0;
 $playerName   = trim($_POST['fullname'] ?? '') !== '' ? trim($_POST['fullname']) : 'Player';
 $playerEmail  = trim($_POST['email'] ?? '');
-$playerSkill  = trim($_POST['skillLevel'] ?? '') !== '' ? trim($_POST['skillLevel']) : 'Intermediate';
+$playerSkill  = trim($_POST['skillLevel'] ?? '') !== '' ? trim($_POST['skillLevel']) : 'Intermediate'; // Intermediate as default skill level
 
 $filterDate   = trim($_POST['filter_date'] ?? '');
 $filterVenue  = trim($_POST['filter_venue'] ?? '');
-$statusMsg    = '';
-$statusType   = 'info';
+$statusMsg    = ''; // holds the status message to be displayed to the user after a court booking attempt
+$statusType   = 'info'; // shows if the status message is a success, warning, or error message
 
 if ($postedUserId <= 0 && $playerEmail !== '') {
     $uStmt = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, skill_level FROM dbo.USERS WHERE email = ?", [$playerEmail]);
@@ -35,12 +43,16 @@ if ($postedUserId <= 0 && $playerEmail !== '') {
     }
 }
 
-// Handle court booking via $_POST (players reserve courts only; no Open Play session creation)
+// Handle court booking through $_POST method where players reserve courts only
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
     $courtId     = isset($_POST['court_id']) ? (int) $_POST['court_id'] : 0;
     $bookingDate = trim($_POST['booking_date'] ?? '');
     $timeSlot    = trim($_POST['time_slot'] ?? '');
     $slotsBooked = isset($_POST['slots_booked']) ? (int) $_POST['slots_booked'] : 1;
+
+    if ($bookingDate !== '' && $filterDate === '') {
+        $filterDate = $bookingDate;
+    }
 
     if ($postedUserId <= 0) {
         $statusMsg  = 'Please log in with a player account before reserving a court.';
@@ -71,23 +83,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
                 $statusMsg  = 'This court allows at most ' . $maxSlots . ' slots per booking.';
                 $statusType = 'warning';
             } else {
+                $slotDashNorm = strtolower(trim(str_replace(["–", "—"], '-', $timeSlot)));
+                $slotEnNorm   = strtolower(trim(str_replace(["-", "—"], '–', $timeSlot)));
 
-                // Check blockouts
+                // Check blockouts on this court/date
                 $blkStmt = sqlsrv_query(
                     $conn,
                     "SELECT TOP 1 block_id, reason FROM dbo.COURT_BLOCKOUTS
                      WHERE (court_id IS NULL OR court_id = ?)
                        AND CONVERT(date, block_date) = CONVERT(date, ?)
-                       AND (time_window = ? OR time_window = 'All Day')",
-                    [$courtId, $bookingDate, $timeSlot]
+                       AND (
+                           LOWER(LTRIM(RTRIM(time_window))) IN (?, ?, ?)
+                           OR LOWER(LTRIM(RTRIM(time_window))) = 'all day'
+                       )",
+                    [$courtId, $bookingDate, strtolower(trim($timeSlot)), $slotDashNorm, $slotEnNorm]
                 );
                 $blkRow = ($blkStmt !== false) ? sqlsrv_fetch_array($blkStmt, SQLSRV_FETCH_ASSOC) : null;
 
                 if (is_array($blkRow)) {
-                    $statusMsg  = 'Court is blocked during that date/time (' . (string) ($blkRow['reason'] ?? 'Maintenance/Holiday') . ').';
+                    $statusMsg  = 'Court is blocked during that date/time (' . (string) ($blkRow['reason'] ?? 'Maintenance/Holiday') . '). Please choose another available time slot.';
                     $statusType = 'warning';
                 } else {
-                    
                     // Check remaining slots on this court/date/slot
                     $usedStmt = sqlsrv_query(
                         $conn,
@@ -95,29 +111,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
                          FROM dbo.COURT_BOOKINGS
                          WHERE court_id = ?
                            AND CONVERT(date, booking_date) = CONVERT(date, ?)
-                           AND time_slot = ?
+                           AND LOWER(LTRIM(RTRIM(time_slot))) IN (?, ?, ?)
                            AND status = 'Confirmed'",
-                        [$courtId, $bookingDate, $timeSlot]
+                        [$courtId, $bookingDate, strtolower(trim($timeSlot)), $slotDashNorm, $slotEnNorm]
                     );
                     $usedRow  = ($usedStmt !== false) ? sqlsrv_fetch_array($usedStmt, SQLSRV_FETCH_ASSOC) : null;
                     $usedNow  = is_array($usedRow) ? (int) ($usedRow['used_slots'] ?? 0) : 0;
                     $remSlots = max(0, $maxSlots - $usedNow);
 
-                    if ($slotsBooked > $remSlots) {
-                        $statusMsg  = 'Only ' . $remSlots . ' slot(s) remain for that court, date, and time slot.';
+                    if ($remSlots <= 0 || $slotsBooked > $remSlots) {
+                        $statusMsg  = ($remSlots <= 0)
+                            ? 'That time slot is already booked out. Please choose another available time slot.'
+                            : 'Only ' . $remSlots . ' slot(s) remain for that court, date, and time slot.';
                         $statusType = 'warning';
                     } else {
                         $rate        = (float) ($cRow['court_rate'] ?? 500.00);
                         $totalAmount = $rate * $slotsBooked;
 
-                        $insSql = "INSERT INTO dbo.COURT_BOOKINGS (court_id, player_id, booking_date, time_slot, slots_booked, total_amount, status)
-                                   VALUES (?, ?, ?, ?, ?, ?, 'Confirmed')";
+                        $insSql = "INSERT INTO dbo.COURT_BOOKINGS (court_id, player_id, booking_date, time_slot, slots_booked, booking_purpose, amount, status)
+                                   VALUES (?, ?, ?, ?, ?, 'private', ?, 'Confirmed')";
                         $insStmt = sqlsrv_query($conn, $insSql, [$courtId, $postedUserId, $bookingDate, $timeSlot, $slotsBooked, $totalAmount]);
 
-                        if ($insStmt === false) {$statusMsg  = 'Could not save court reservation: ' . print_r(sqlsrv_errors(), true);
+                        if ($insStmt === false) {
+                            $statusMsg  = 'Could not save court reservation: ' . print_r(sqlsrv_errors(), true);
                             $statusType = 'danger';
                         } else {
-                            $statusMsg  = 'Reserved ' . (string) ($cRow['court_name'] ?? 'Court') . ' (' .$slotsBooked . ' slot(s), ₱' . number_format($totalAmount, 2) . ') on ' .$bookingDate . ' • ' . $timeSlot . '.';$statusType = 'success';
+                            $statusMsg  = 'Reserved ' . (string) ($cRow['court_name'] ?? 'Court') . ' (' . $slotsBooked . ' slot(s), ₱' . number_format($totalAmount, 2) . ') on ' . $bookingDate . ' • ' . $timeSlot . '.';
+                            $statusType = 'success';
                         }
                     }
                 }
@@ -126,18 +146,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
     }
 }
 
-// Load courts
-$courts = [];
-$venueOptions = [];$hasPhotoCol = true;
-$qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path
+// Load courts (supports optional court_image_path and available_slots columns)
+$courts       = [];
+$venueOptions = [];
+$hasPhotoCol  = true;
+$hasSlotsCol  = true;
+
+$qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path, available_slots
             FROM dbo.COURTS
             ORDER BY court_id DESC";
-$stCourts = sqlsrv_query($conn,$qCourts);
-if ($stCourts === false) {$hasPhotoCol = false;
+$stCourts = sqlsrv_query($conn, $qCourts);
+if ($stCourts === false) {
+    $hasSlotsCol = false;
+    $qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path
+                FROM dbo.COURTS
+                ORDER BY court_id DESC";
+    $stCourts = sqlsrv_query($conn, $qCourts);
+}
+if ($stCourts === false) {
+    $hasPhotoCol = false;
+    $hasSlotsCol = true;
+    $qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots
+                FROM dbo.COURTS
+                ORDER BY court_id DESC";
+    $stCourts = sqlsrv_query($conn, $qCourts);
+}
+if ($stCourts === false) {
+    $hasPhotoCol = false;
+    $hasSlotsCol = false;
     $qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status
                 FROM dbo.COURTS
                 ORDER BY court_id DESC";
-    $stCourts = sqlsrv_query($conn,$qCourts);
+    $stCourts = sqlsrv_query($conn, $qCourts);
 }
 
 if ($stCourts !== false) {
@@ -146,10 +186,24 @@ if ($stCourts !== false) {
             continue;
         }
         $vLoc = trim((string) ($c['venue_location'] ?? ''));
-        if ($vLoc !== '' && !in_array($vLoc,$venueOptions, true)) {
-            $venueOptions[] =$vLoc;
+        if ($vLoc !== '' && !in_array($vLoc, $venueOptions, true)) {
+            $venueOptions[] = $vLoc;
         }
-        $imgPath  =$hasPhotoCol ? trim((string) ($c['court_image_path'] ?? '')) : '';$cleanRel = ltrim(str_replace(['\\', '/'], DIRECTORY_SEPARATOR, $imgPath), DIRECTORY_SEPARATOR);$hasImage = ($imgPath !== '' && is_file(__DIR__ . DIRECTORY_SEPARATOR . $cleanRel));
+        $imgPath  = $hasPhotoCol ? trim((string) ($c['court_image_path'] ?? '')) : '';
+        $cleanRel = ltrim(str_replace(['\\', '/'], DIRECTORY_SEPARATOR, $imgPath), DIRECTORY_SEPARATOR);
+        $hasImage = ($imgPath !== '' && is_file(__DIR__ . DIRECTORY_SEPARATOR . $cleanRel));
+
+        $rawSlots = $hasSlotsCol ? trim((string) ($c['available_slots'] ?? '')) : '';
+        $parsedSlots = [];
+        if ($rawSlots !== '') {
+            foreach (explode(',', $rawSlots) as $part) {
+                $trimmedPart = trim($part);
+                if ($trimmedPart !== '') {
+                    $parsedSlots[] = $trimmedPart;
+                }
+            }
+        }
+        $courtSlots = !empty($parsedSlots) ? $parsedSlots : $defaultSlots;
 
         $courts[] = [
             'court_id'       => (int) ($c['court_id'] ?? 0),
@@ -160,19 +214,115 @@ if ($stCourts !== false) {
             'max_slots'      => max(1, min(4, (int) ($c['max_slots'] ?? 4))),
             'status'         => (string) ($c['status'] ?? 'Available'),
             'has_image'      => $hasImage,
-            'image_src'      => str_replace('\\', '/', $imgPath)
+            'image_src'      => str_replace('\\', '/', $imgPath),
+            'slots'          => $courtSlots
         ];
     }
 }
 
 $filteredCourts = [];
-foreach ($courts as$c) {
-    if ($filterVenue !== '' && strcasecmp($c['venue_location'],$filterVenue) !== 0) {
+foreach ($courts as $c) {
+    if ($filterVenue !== '' && strcasecmp($c['venue_location'], $filterVenue) !== 0) {
         continue;
     }
-    $filteredCourts[] =$c;
+    $filteredCourts[] = $c;
 }
 
+// Compute booked and blocked slots per filtered court for its target booking date
+$targetDateDefault   = ($filterDate !== '') ? $filterDate : date('Y-m-d');
+$courtSlotStates     = [];
+$courtBookedSummary  = [];
+$courtBlockedSummary = [];
+
+foreach ($filteredCourts as $fc) {
+    $fcId       = (int) $fc['court_id'];
+    $fcMaxSlots = (int) $fc['max_slots'];
+    $fcDate     = $targetDateDefault;
+
+    $bookedBySlot  = [];
+    $blockedBySlot = [];
+    $blockedLabels = [];
+    $bookedLabels  = [];
+
+    $bkQ = sqlsrv_query(
+        $conn,
+        "SELECT time_slot, COALESCE(SUM(slots_booked), 0) AS used_slots
+         FROM dbo.COURT_BOOKINGS
+         WHERE court_id = ?
+           AND CONVERT(date, booking_date) = CONVERT(date, ?)
+           AND status = 'Confirmed'
+         GROUP BY time_slot",
+        [$fcId, $fcDate]
+    );
+    if ($bkQ !== false) {
+        while ($bkRow = sqlsrv_fetch_array($bkQ, SQLSRV_FETCH_ASSOC)) {
+            if (!is_array($bkRow)) {
+                continue;
+            }
+            $tsRaw   = trim((string) ($bkRow['time_slot'] ?? ''));
+            $tsLow   = strtolower($tsRaw);
+            $tsDash  = strtolower(str_replace(["–", "—"], '-', $tsRaw));
+            $tsEn    = strtolower(str_replace(["-", "—"], '–', $tsRaw));
+            $usedCnt = (int) ($bkRow['used_slots'] ?? 0);
+
+            foreach ([$tsLow, $tsDash, $tsEn] as $variant) {
+                if ($variant !== '') {
+                    $bookedBySlot[$variant] = ($bookedBySlot[$variant] ?? 0) + $usedCnt;
+                }
+            }
+            if ($usedCnt >= $fcMaxSlots && $tsRaw !== '') {
+                $bookedLabels[] = $tsRaw;
+            }
+        }
+    }
+
+    $blQ = sqlsrv_query(
+        $conn,
+        "SELECT time_window, reason
+         FROM dbo.COURT_BLOCKOUTS
+         WHERE (court_id IS NULL OR court_id = ?)
+           AND CONVERT(date, block_date) = CONVERT(date, ?)",
+        [$fcId, $fcDate]
+    );
+    if ($blQ !== false) {
+        while ($blRow = sqlsrv_fetch_array($blQ, SQLSRV_FETCH_ASSOC)) {
+            if (!is_array($blRow)) {
+                continue;
+            }
+            $bw     = trim((string) ($blRow['time_window'] ?? ''));
+            $reason = trim((string) ($blRow['reason'] ?? 'Blocked'));
+            if ($bw !== '') {
+                $blockedLabels[] = $bw . ($reason !== '' ? ' (' . $reason . ')' : '');
+                $bwLow  = strtolower($bw);
+                $bwDash = strtolower(str_replace(["–", "—"], '-', $bw));
+                $bwEn   = strtolower(str_replace(["-", "—"], '–', $bw));
+
+                foreach ($fc['slots'] as $sOpt) {
+                    $sRaw  = trim((string) $sOpt);
+                    $sLow  = strtolower($sRaw);
+                    $sDash = strtolower(str_replace(["–", "—"], '-', $sRaw));
+                    $sEn   = strtolower(str_replace(["-", "—"], '–', $sRaw));
+
+                    if ($bwLow === 'all day'
+                        || $sLow === $bwLow || $sLow === $bwDash || $sLow === $bwEn
+                        || $sDash === $bwLow || $sDash === $bwDash || $sDash === $bwEn
+                        || $sEn === $bwLow || $sEn === $bwDash || $sEn === $bwEn) {
+                        $blockedBySlot[$sLow]  = true;
+                        $blockedBySlot[$sDash] = true;
+                        $blockedBySlot[$sEn]   = true;
+                    }
+                }
+            }
+        }
+    }
+
+    $courtSlotStates[$fcId] = [
+        'booked_counts'  => $bookedBySlot,
+        'blocked_tokens' => $blockedBySlot
+    ];
+    $courtBookedSummary[$fcId]  = array_values(array_unique(array_filter($bookedLabels)));
+    $courtBlockedSummary[$fcId] = array_values(array_unique(array_filter($blockedLabels)));
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -195,6 +345,10 @@ foreach ($courts as$c) {
             height: 100%;
             object-fit: cover;
             display: block;
+        }
+        select.form-select option:disabled {
+            color: #6c757d;
+            background-color: #e9ecef;
         }
     </style>
 </head>
@@ -283,8 +437,8 @@ foreach ($courts as$c) {
                         <label for="filterVenue" class="form-label small fw-semibold mb-1">Filter by Venue</label>
                         <select id="filterVenue" name="filter_venue" class="form-select">
                             <option value="">All Venues</option>
-                            <?php foreach ($venueOptions as$vOpt): ?>
-                                <option value="<?php echo htmlspecialchars($vOpt, ENT_QUOTES, 'UTF-8'); ?>" <?php echo strcasecmp($filterVenue,$vOpt) === 0 ? 'selected' : ''; ?>>
+                            <?php foreach ($venueOptions as $vOpt): ?>
+                                <option value="<?php echo htmlspecialchars($vOpt, ENT_QUOTES, 'UTF-8'); ?>" <?php echo strcasecmp($filterVenue, $vOpt) === 0 ? 'selected' : ''; ?>>
                                     <?php echo htmlspecialchars($vOpt, ENT_QUOTES, 'UTF-8'); ?>
                                 </option>
                             <?php endforeach; ?>
@@ -299,8 +453,35 @@ foreach ($courts as$c) {
         </section>
 
         <section class="row g-4">
-            <?php foreach ($filteredCourts as$c): ?>
-                <?php $isAvail = (strcasecmp($c['status'], 'Available') === 0); ?>
+            <?php foreach ($filteredCourts as $c): ?>
+                <?php
+                $cid         = (int) $c['court_id'];
+                $isAvail     = (strcasecmp($c['status'], 'Available') === 0);
+                $slotState   = $courtSlotStates[$cid] ?? ['booked_counts' => [], 'blocked_tokens' => []];
+                $bookedMap   = $slotState['booked_counts'];
+                $blockedMap  = $slotState['blocked_tokens'];
+                $blkNotes    = $courtBlockedSummary[$cid] ?? [];
+                $bkNotes     = $courtBookedSummary[$cid] ?? [];
+                $firstOpenSl = '';
+
+                foreach ($c['slots'] as $candSlot) {
+                    $candRaw     = trim((string) $candSlot);
+                    $candLow     = strtolower($candRaw);
+                    $candDash    = strtolower(str_replace(["–", "—"], '-', $candRaw));
+                    $candEn      = strtolower(str_replace(["-", "—"], '–', $candRaw));
+                    $candBlocked = isset($blockedMap[$candLow]) || isset($blockedMap[$candDash]) || isset($blockedMap[$candEn]);
+                    $usedCnt     = max(
+                        (int) ($bookedMap[$candLow] ?? 0),
+                        (int) ($bookedMap[$candDash] ?? 0),
+                        (int) ($bookedMap[$candEn] ?? 0)
+                    );
+                    $candBooked  = ($usedCnt >= (int) $c['max_slots']);
+                    if (!$candBlocked && !$candBooked) {
+                        $firstOpenSl = $candRaw;
+                        break;
+                    }
+                }
+                ?>
                 <div class="col-md-6">
                     <div class="card border-0 shadow-sm h-100 overflow-hidden">
                         <div class="court-thumb-box">
@@ -318,40 +499,79 @@ foreach ($courts as$c) {
                                 </div>
                                 <div class="small text-muted mb-2"><?php echo htmlspecialchars($c['venue_location'], ENT_QUOTES, 'UTF-8'); ?> &bull; <?php echo htmlspecialchars($c['surface_type'], ENT_QUOTES, 'UTF-8'); ?></div>
                                 <div class="fw-bold text-dark">₱<?php echo number_format($c['court_rate'], 2); ?> <span class="small fw-normal text-muted">/ slot (Max <?php echo (int) $c['max_slots']; ?> slots)</span></div>
+
+                                <?php if (!empty($blkNotes) || !empty($bkNotes)): ?>
+                                    <div class="small mt-2">
+                                        <span class="text-muted">Unavailable on <?php echo htmlspecialchars($targetDateDefault, ENT_QUOTES, 'UTF-8'); ?>:</span>
+                                        <?php foreach ($blkNotes as $bn): ?>
+                                            <span class="badge bg-warning text-dark me-1">Blocked: <?php echo htmlspecialchars($bn, ENT_QUOTES, 'UTF-8'); ?></span>
+                                        <?php endforeach; ?>
+                                        <?php foreach ($bkNotes as $bkn): ?>
+                                            <span class="badge bg-secondary me-1">Booked: <?php echo htmlspecialchars($bkn, ENT_QUOTES, 'UTF-8'); ?></span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
                             </div>
 
                             <?php if ($isAvail): ?>
                                 <form method="POST" action="courtrent.php" class="row g-2 pt-2 border-top">
-                                    <input type="hidden" name="court_id" value="<?php echo (int) $c['court_id']; ?>">
+                                    <input type="hidden" name="court_id" value="<?php echo $cid; ?>">
                                     <input type="hidden" name="user_id" value="<?php echo (int) $postedUserId; ?>">
                                     <input type="hidden" name="fullname" value="<?php echo htmlspecialchars($playerName, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="email" value="<?php echo htmlspecialchars($playerEmail, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="skillLevel" value="<?php echo htmlspecialchars($playerSkill, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="filter_date" value="<?php echo htmlspecialchars($filterDate, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="filter_venue" value="<?php echo htmlspecialchars($filterVenue, ENT_QUOTES, 'UTF-8'); ?>">
 
                                     <div class="col-sm-4">
                                         <label class="form-label small mb-1">Date</label>
-                                        <input type="date" name="booking_date" class="form-control form-control-sm" value="<?php echo htmlspecialchars($filterDate !== '' ?$filterDate : date('Y-m-d'), ENT_QUOTES, 'UTF-8'); ?>" required>
+                                        <input type="date" name="booking_date" class="form-control form-control-sm" value="<?php echo htmlspecialchars($targetDateDefault, ENT_QUOTES, 'UTF-8'); ?>" required>
                                     </div>
                                     <div class="col-sm-4">
                                         <label class="form-label small mb-1">Time Slot</label>
                                         <select name="time_slot" class="form-select form-select-sm" required>
-                                            <option value="8:00 AM – 9:00 AM">8:00 AM – 9:00 AM</option>
-                                            <option value="9:00 AM – 10:00 AM">9:00 AM – 10:00 AM</option>
-                                            <option value="1:00 PM – 2:00 PM">1:00 PM – 2:00 PM</option>
-                                            <option value="2:00 PM – 3:00 PM">2:00 PM – 3:00 PM</option>
-                                            <option value="4:00 PM – 5:00 PM">4:00 PM – 5:00 PM</option>
+                                            <?php foreach ($c['slots'] as $slot): ?>
+                                                <?php
+                                                $slotStr     = trim((string) $slot);
+                                                $slotLow     = strtolower($slotStr);
+                                                $slotDash    = strtolower(str_replace(["–", "—"], '-', $slotStr));
+                                                $slotEn      = strtolower(str_replace(["-", "—"], '–', $slotStr));
+                                                $isBlocked   = isset($blockedMap[$slotLow]) || isset($blockedMap[$slotDash]) || isset($blockedMap[$slotEn]);
+                                                $usedInSlot  = max(
+                                                    (int) ($bookedMap[$slotLow] ?? 0),
+                                                    (int) ($bookedMap[$slotDash] ?? 0),
+                                                    (int) ($bookedMap[$slotEn] ?? 0)
+                                                );
+                                                $isBookedOut = ($usedInSlot >= (int) $c['max_slots']);
+                                                $isDisabled  = $isBlocked || $isBookedOut;
+                                                $isSelected  = (!$isDisabled && $firstOpenSl !== '' && $slotStr === $firstOpenSl);
+                                                $optLabel    = $slotStr;
+                                                if ($isBlocked) {
+                                                    $optLabel .= ' (Blocked)';
+                                                } elseif ($isBookedOut) {
+                                                    $optLabel .= ' (Booked)';
+                                                }
+                                                ?>
+                                                <option value="<?php echo htmlspecialchars($slotStr, ENT_QUOTES, 'UTF-8'); ?>"
+                                                        <?php echo $isDisabled ? 'disabled style="color:#6c757d;background-color:#e9ecef;"' : ''; ?>
+                                                        <?php echo $isSelected ? 'selected' : ''; ?>>
+                                                    <?php echo htmlspecialchars($optLabel, ENT_QUOTES, 'UTF-8'); ?>
+                                                </option>
+                                            <?php endforeach; ?>
                                         </select>
                                     </div>
                                     <div class="col-sm-4">
                                         <label class="form-label small mb-1">Slots (1–<?php echo (int) $c['max_slots']; ?>)</label>
                                         <select name="slots_booked" class="form-select form-select-sm">
-                                            <?php for ($i = 1; $i <= $c['max_slots'];$i++): ?>
-                                                <option value="<?php echo $i; ?>"><?php echo $i; ?> <?php echo$i === 1 ? 'Slot' : 'Slots'; ?></option>
+                                            <?php for ($i = 1; $i <= $c['max_slots']; $i++): ?>
+                                                <option value="<?php echo $i; ?>"><?php echo $i; ?> <?php echo $i === 1 ? 'Slot' : 'Slots'; ?></option>
                                             <?php endfor; ?>
                                         </select>
                                     </div>
                                     <div class="col-12 mt-2">
-                                        <button type="submit" name="book_court" value="1" class="btn btn-primary btn-sm w-100">Reserve Court</button>
+                                        <button type="submit" name="book_court" value="1" class="btn btn-primary btn-sm w-100" <?php echo ($firstOpenSl === '') ? 'disabled' : ''; ?>>
+                                            <?php echo ($firstOpenSl === '') ? 'No Open Slots on Date' : 'Reserve Court'; ?>
+                                        </button>
                                     </div>
                                 </form>
                             <?php endif; ?>

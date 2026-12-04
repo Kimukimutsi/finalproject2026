@@ -11,7 +11,6 @@ if ($conn === false) {
     die(print_r(sqlsrv_errors(), true));
 }
 
-
 $postedUserId = isset($_POST['user_id']) ? (int) $_POST['user_id'] : 0;
 $playerName   = trim($_POST['fullname'] ?? '') !== '' ? trim($_POST['fullname']) : 'Player';
 $playerEmail  = trim($_POST['email'] ?? '');
@@ -37,6 +36,16 @@ if ($postedUserId > 0) {
 $sql .= " ORDER BY match_date DESC, match_id DESC";
 
 $stmt = sqlsrv_query($conn, $sql, $params);
+if ($stmt === false) {
+    $sqlNoReceipt = "SELECT match_id, player_id, opponent_or_court, match_date, result_summary, points_delta
+                     FROM dbo.MATCH_HISTORY";
+    if ($postedUserId > 0) {
+        $sqlNoReceipt .= " WHERE player_id = ?";
+    }
+    $sqlNoReceipt .= " ORDER BY match_date DESC, match_id DESC";
+    $stmt = sqlsrv_query($conn, $sqlNoReceipt, $params);
+}
+
 if ($stmt !== false) {
     while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) {
@@ -106,7 +115,6 @@ foreach ($matches as $m) {
     <title>PickleStrike | Match History</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65" crossorigin="anonymous">
     <link rel="stylesheet" href="theme.css">
-
 </head>
 <body class="bg-light d-flex flex-column min-vh-100">
 
