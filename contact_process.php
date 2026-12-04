@@ -45,8 +45,7 @@ $saved = false; //message not saved as default
 if (empty($errors)) {
     $sql = "INSERT INTO dbo.CONTACT_MESSAGES (user_id, sender_name, sender_email, subject, message_body)
             VALUES (?, ?, ?, ?, ?)";
-    $params = [$userId, $senderName, $senderEmail, $subject, $messageBody];
-    $result = sqlsrv_query($conn, $sql, $params);
+    $result = sqlsrv_query($conn, $sql, [$userId, $senderName, $senderEmail, $subject, $messageBody]);
     if ($result === false) {
         $errors[] = "Could not save message: " . print_r(sqlsrv_errors(), true);
     } else {

@@ -23,16 +23,16 @@ $userRow = null;
 if ($postedUserId > 0) {
     $uSql = "SELECT TOP 1 user_id, email, full_name, gender, mobile, skill_level, ranking_points
              FROM dbo.USERS WHERE user_id = ?";
-    $uStmt = sqlsrv_query($conn, $uSql, [$postedUserId]);
-    if ($uStmt !== false) {
-        $userRow = sqlsrv_fetch_array($uStmt, SQLSRV_FETCH_ASSOC) ?: null;
+    $user_query = sqlsrv_query($conn, $uSql, [$postedUserId]);
+    if ($user_query !== false) {
+        $userRow = sqlsrv_fetch_array($user_query, SQLSRV_FETCH_ASSOC) ?: null;
     }
 } elseif ($postedEmail !== '') {
     $uSql = "SELECT TOP 1 user_id, email, full_name, gender, mobile, skill_level, ranking_points
              FROM dbo.USERS WHERE email = ?";
-    $uStmt = sqlsrv_query($conn, $uSql, [$postedEmail]);
-    if ($uStmt !== false) {
-        $userRow = sqlsrv_fetch_array($uStmt, SQLSRV_FETCH_ASSOC) ?: null;
+    $user_query = sqlsrv_query($conn, $uSql, [$postedEmail]);
+    if ($user_query !== false) {
+        $userRow = sqlsrv_fetch_array($user_query, SQLSRV_FETCH_ASSOC) ?: null;
     }
 }
 
@@ -47,7 +47,7 @@ if ($userRow !== null) {
 $dashMsg  = '';
 $dashType = 'success';
 
-// Handle player confirming a match is finished + awarding fixed ranking points
+// Handle player confirming a match is finished and awarding ranking points
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_match_finished'])) {
     if ($postedUserId <= 0) {
         $dashMsg  = 'Please log in with a player account to confirm a finished match.';
@@ -78,14 +78,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_match_finishe
 
         $receiptRef = 'CONF-' . $postedUserId . '-' . date('YmdHis');
 
-        $insMatch = sqlsrv_query(
+        $insert_match_query = sqlsrv_query(
             $conn,
             "INSERT INTO dbo.MATCH_HISTORY (player_id, opponent_or_court, match_date, result_summary, points_delta, receipt_ref)
              VALUES (?, ?, ?, ?, ?, ?)",
             [$postedUserId, $opponentOrCourt, $matchDateIso, $resultText, $pointsEarned, $receiptRef]
         );
-        if ($insMatch === false) {
-            $insMatch = sqlsrv_query(
+        if ($insert_match_query === false) {
+            $insert_match_query = sqlsrv_query(
                 $conn,
                 "INSERT INTO dbo.MATCH_HISTORY (player_id, opponent_or_court, match_date, result_summary, points_delta)
                  VALUES (?, ?, ?, ?, ?)",
@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_match_finishe
             );
         }
 
-        if ($insMatch === false) {
+        if ($insert_match_query === false) {
             $dashMsg  = 'Could not save finished match: ' . print_r(sqlsrv_errors(), true);
             $dashType = 'danger';
         } else {
@@ -113,9 +113,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_match_finishe
 $confirmedMatchKeys = [];
 if ($postedUserId > 0) {
     $chkSql = "SELECT opponent_or_court, match_date FROM dbo.MATCH_HISTORY WHERE player_id = ?";
-    $chkStmt = sqlsrv_query($conn, $chkSql, [$postedUserId]);
-    if ($chkStmt !== false) {
-        while ($chkRow = sqlsrv_fetch_array($chkStmt, SQLSRV_FETCH_ASSOC)) {
+    $check_matches_query = sqlsrv_query($conn, $chkSql, [$postedUserId]);
+    if ($check_matches_query !== false) {
+        while ($chkRow = sqlsrv_fetch_array($check_matches_query, SQLSRV_FETCH_ASSOC)) {
             $cDateIso = ($chkRow['match_date'] instanceof DateTimeInterface)
                 ? $chkRow['match_date']->format('Y-m-d')
                 : substr((string) ($chkRow['match_date'] ?? ''), 0, 10);
@@ -138,9 +138,9 @@ if ($postedUserId > 0) {
               INNER JOIN dbo.COURTS c ON cb.court_id = c.court_id
               WHERE cb.player_id = ? AND cb.status <> 'Cancelled'
               ORDER BY cb.booking_date ASC, cb.booking_id ASC";
-    $cbStmt = sqlsrv_query($conn, $cbSql, [$postedUserId]);
-    if ($cbStmt !== false) {
-        while ($r = sqlsrv_fetch_array($cbStmt, SQLSRV_FETCH_ASSOC)) {
+    $court_bookings_query = sqlsrv_query($conn, $cbSql, [$postedUserId]);
+    if ($court_bookings_query !== false) {
+        while ($r = sqlsrv_fetch_array($court_bookings_query, SQLSRV_FETCH_ASSOC)) {
             $dateIso = ($r['booking_date'] instanceof DateTimeInterface)
                 ? $r['booking_date']->format('Y-m-d')
                 : substr((string) ($r['booking_date'] ?? ''), 0, 10);
@@ -181,9 +181,9 @@ if ($postedUserId > 0) {
               INNER JOIN dbo.OPEN_PLAY_SESSIONS s ON r.session_id = s.session_id
               WHERE r.player_id = ? AND r.status = 'Joined'
               ORDER BY s.session_date ASC, s.session_id ASC";
-    $opStmt = sqlsrv_query($conn, $opSql, [$postedUserId]);
-    if ($opStmt !== false) {
-        while ($r = sqlsrv_fetch_array($opStmt, SQLSRV_FETCH_ASSOC)) {
+    $open_play_query = sqlsrv_query($conn, $opSql, [$postedUserId]);
+    if ($open_play_query !== false) {
+        while ($r = sqlsrv_fetch_array($open_play_query, SQLSRV_FETCH_ASSOC)) {
             $sDateIso = ($r['session_date'] instanceof DateTimeInterface)
                 ? $r['session_date']->format('Y-m-d')
                 : substr((string) ($r['session_date'] ?? ''), 0, 10);
@@ -227,9 +227,9 @@ if ($postedUserId > 0) {
              FROM dbo.MATCH_HISTORY
              WHERE player_id = ?
              ORDER BY match_date DESC, match_id DESC";
-    $mStmt = sqlsrv_query($conn, $mSql, [$postedUserId]);
-    if ($mStmt !== false) {
-        while ($m = sqlsrv_fetch_array($mStmt, SQLSRV_FETCH_ASSOC)) {
+    $recent_matches_query = sqlsrv_query($conn, $mSql, [$postedUserId]);
+    if ($recent_matches_query !== false) {
+        while ($m = sqlsrv_fetch_array($recent_matches_query, SQLSRV_FETCH_ASSOC)) {
             $mDate = ($m['match_date'] instanceof DateTimeInterface)
                 ? $m['match_date']->format('M j, Y')
                 : (string) ($m['match_date'] ?? '');

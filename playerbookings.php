@@ -20,8 +20,8 @@ $viewFilter   = isset($_POST['view_filter']) && in_array($_POST['view_filter'], 
     : 'all';
 
 if ($postedUserId <= 0 && $playerEmail !== '') {
-    $uStmt = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, skill_level FROM dbo.USERS WHERE email = ?", [$playerEmail]);
-    $uRow  = ($uStmt !== false) ? sqlsrv_fetch_array($uStmt, SQLSRV_FETCH_ASSOC) : null;
+    $user_query = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, skill_level FROM dbo.USERS WHERE email = ?", [$playerEmail]);
+    $uRow  = ($user_query !== false) ? sqlsrv_fetch_array($user_query, SQLSRV_FETCH_ASSOC) : null;
     if (is_array($uRow)) {
         $postedUserId = (int) ($uRow['user_id'] ?? 0);
         if (trim($_POST['fullname'] ?? '') === '' && !empty($uRow['full_name'])) {
@@ -42,34 +42,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['manage_action'], $_PO
     $itemId       = (int) $_POST['item_id'];
 
     if ($manageAction === 'cancel_court' && $itemId > 0) {
-        $upd = sqlsrv_query(
+        $cancel_booking_query = sqlsrv_query(
             $conn,
             "UPDATE dbo.COURT_BOOKINGS SET status = 'Cancelled' WHERE booking_id = ? AND player_id = ?",
             [$itemId, $postedUserId]
         );
-        if ($upd !== false) {
+        if ($cancel_booking_query !== false) {
             $bookingMessage = 'Court reservation cancelled.';
             $bookingMessageType = 'warning';
         }
     } elseif ($manageAction === 'leave_openplay' && $itemId > 0) {
-        $regStmt = sqlsrv_query(
+        $registration_query = sqlsrv_query(
             $conn,
             "SELECT reg_id, session_id FROM dbo.OPEN_PLAY_REGISTRATIONS WHERE reg_id = ? AND player_id = ?",
             [$itemId, $postedUserId]
         );
-        $regRow = ($regStmt !== false) ? sqlsrv_fetch_array($regStmt, SQLSRV_FETCH_ASSOC) : null;
+        $regRow = ($registration_query !== false) ? sqlsrv_fetch_array($registration_query, SQLSRV_FETCH_ASSOC) : null;
         if (is_array($regRow)) {
             $sid = (int) ($regRow['session_id'] ?? 0);
-            sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_REGISTRATIONS SET status = 'Left' WHERE reg_id = ?", [$itemId]);
-            if ($sid > 0) {
-                $sesStmt = sqlsrv_query($conn, "SELECT total_slots, status FROM dbo.OPEN_PLAY_SESSIONS WHERE session_id = ?", [$sid]);
-                $sesRow  = ($sesStmt !== false) ? sqlsrv_fetch_array($sesStmt, SQLSRV_FETCH_ASSOC) : null;
-                $sumStmt = sqlsrv_query($conn, "SELECT COALESCE(SUM(COALESCE(slots_booked, 1)), 0) AS used_slots FROM dbo.OPEN_PLAY_REGISTRATIONS WHERE session_id = ? AND status = 'Joined'", [$sid]);
-                $sumRow  = ($sumStmt !== false) ? sqlsrv_fetch_array($sumStmt, SQLSRV_FETCH_ASSOC) : null;
+            $update_reg_query = sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_REGISTRATIONS SET status = 'Left' WHERE reg_id = ?", [$itemId]);
+            if ($update_reg_query !== false && $sid > 0) {
+                $session_query = sqlsrv_query($conn, "SELECT total_slots, status FROM dbo.OPEN_PLAY_SESSIONS WHERE session_id = ?", [$sid]);
+                $sesRow  = ($session_query !== false) ? sqlsrv_fetch_array($session_query, SQLSRV_FETCH_ASSOC) : null;
+                $used_slots_query = sqlsrv_query($conn, "SELECT COALESCE(SUM(COALESCE(slots_booked, 1)), 0) AS used_slots FROM dbo.OPEN_PLAY_REGISTRATIONS WHERE session_id = ? AND status = 'Joined'", [$sid]);
+                $sumRow  = ($used_slots_query !== false) ? sqlsrv_fetch_array($used_slots_query, SQLSRV_FETCH_ASSOC) : null;
                 $usedNow = is_array($sumRow) ? (int) ($sumRow['used_slots'] ?? 0) : 0;
                 $totNow  = is_array($sesRow) ? (int) ($sesRow['total_slots'] ?? 4) : 4;
                 if ($usedNow < $totNow && strtolower((string) ($sesRow['status'] ?? '')) === 'full') {
-                    sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_SESSIONS SET status = 'Open' WHERE session_id = ?", [$sid]);
+                    $reopen_session_query = sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_SESSIONS SET status = 'Open' WHERE session_id = ?", [$sid]);
                 }
             }
             $bookingMessage = 'You have left the open play session.';
@@ -87,9 +87,9 @@ $rcSql = "SELECT b.booking_id, b.booking_date, b.time_slot, b.slots_booked, b.am
           INNER JOIN dbo.COURTS c ON b.court_id = c.court_id
           WHERE b.player_id = ? AND (b.status IS NULL OR b.status <> 'Cancelled')
           ORDER BY b.booking_date ASC, b.booking_id ASC";
-$rcStmt = sqlsrv_query($conn, $rcSql, [$postedUserId]);
-if ($rcStmt !== false) {
-    while ($rc = sqlsrv_fetch_array($rcStmt, SQLSRV_FETCH_ASSOC)) {
+$reserved_courts_query = sqlsrv_query($conn, $rcSql, [$postedUserId]);
+if ($reserved_courts_query !== false) {
+    while ($rc = sqlsrv_fetch_array($reserved_courts_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($rc)) {
             continue;
         }
@@ -120,8 +120,8 @@ $opSql = "SELECT r.reg_id, COALESCE(r.slots_booked, 1) AS slots_booked, r.status
           LEFT JOIN dbo.USERS u ON s.manager_id = u.user_id
           WHERE r.player_id = ? AND r.status = 'Joined'
           ORDER BY s.session_date ASC, r.reg_id ASC";
-$opStmt = sqlsrv_query($conn, $opSql, [$postedUserId]);
-if ($opStmt === false) {
+$joined_openplays_query = sqlsrv_query($conn, $opSql, [$postedUserId]);
+if ($joined_openplays_query === false) {
     $opSql = "SELECT r.reg_id, 1 AS slots_booked, r.status,
                      s.title, s.session_date, s.time_slot, s.venue_court_label,
                      u.full_name AS host_name
@@ -130,10 +130,10 @@ if ($opStmt === false) {
               LEFT JOIN dbo.USERS u ON s.manager_id = u.user_id
               WHERE r.player_id = ? AND r.status = 'Joined'
               ORDER BY s.session_date ASC, r.reg_id ASC";
-    $opStmt = sqlsrv_query($conn, $opSql, [$postedUserId]);
+    $joined_openplays_query = sqlsrv_query($conn, $opSql, [$postedUserId]);
 }
-if ($opStmt !== false) {
-    while ($op = sqlsrv_fetch_array($opStmt, SQLSRV_FETCH_ASSOC)) {
+if ($joined_openplays_query !== false) {
+    while ($op = sqlsrv_fetch_array($joined_openplays_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($op)) {
             continue;
         }

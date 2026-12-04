@@ -28,13 +28,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $sql = "SELECT TOP 1 user_id, email, password_hash, role, full_name, skill_level
                 FROM dbo.USERS
                 WHERE email = ?";
-        $stmt = sqlsrv_query($conn, $sql, [$email]);
+        $user_query = sqlsrv_query($conn, $sql, [$email]);
 
-        if ($stmt === false) {
+        if ($user_query === false) {
             die(print_r(sqlsrv_errors(), true));
         }
 
-        $row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
+        $row = sqlsrv_fetch_array($user_query, SQLSRV_FETCH_ASSOC);
         if (is_array($row)) {
             $storedHash = (string) ($row['password_hash'] ?? '');
             $isValidPassword = ($storedHash !== '') && (

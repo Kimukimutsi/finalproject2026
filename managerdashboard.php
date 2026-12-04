@@ -19,8 +19,8 @@ $managerEmail = trim($_POST['email'] ?? '');
 
 $activeManagerId = $postedUserId;
 if ($activeManagerId <= 0) {
-    $mStmt = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, email FROM dbo.USERS WHERE role = 'venue_owner' ORDER BY user_id ASC");
-    $mRow  = ($mStmt !== false) ? sqlsrv_fetch_array($mStmt, SQLSRV_FETCH_ASSOC) : null;
+    $manager_query = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, email FROM dbo.USERS WHERE role = 'venue_owner' ORDER BY user_id ASC");
+    $mRow  = ($manager_query !== false) ? sqlsrv_fetch_array($manager_query, SQLSRV_FETCH_ASSOC) : null;
     if (is_array($mRow)) {
         $activeManagerId = (int) ($mRow['user_id'] ?? 0);
         if (trim($_POST['fullname'] ?? '') === '' && !empty($mRow['full_name'])) {
@@ -34,12 +34,12 @@ if ($activeManagerId <= 0) {
 
 // Load courts from dbo.COURTS first so blockout validation & dropdowns know set available times
 $courts = [];
-$cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
-if ($cStmt === false) {
-    $cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
+$courts_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
+if ($courts_query === false) {
+    $courts_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
 }
-if ($cStmt !== false) {
-    while ($row = sqlsrv_fetch_array($cStmt, SQLSRV_FETCH_ASSOC)) {
+if ($courts_query !== false) {
+    while ($row = sqlsrv_fetch_array($courts_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) { continue; }
         $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
         $slotCleanList = [];
@@ -99,7 +99,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     if ($activeManagerId <= 0) {
         $feedbackMsg  = 'Valid venue manager account ID is required.';
         $feedbackType = 'warning';
-    } elseif ($action === 'create_court') {
+    }
+    // Create Court
+    elseif ($action === 'create_court') {
         $courtName = trim($_POST['court_name'] ?? '');
         $location  = trim($_POST['venue_location'] ?? '');
         $surface   = trim($_POST['surface_type'] ?? 'Indoor Hardcourt');
@@ -166,19 +168,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
             } else {
                 $insSql = "INSERT INTO dbo.COURTS (manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path, available_slots)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-                $insStmt = sqlsrv_query($conn, $insSql, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status, $imgPathToSave, $availableSlots]);
-                if ($insStmt === false) {
+                $insert_court_query = sqlsrv_query($conn, $insSql, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status, $imgPathToSave, $availableSlots]);
+                if ($insert_court_query === false) {
                     $insSqlNoSlots = "INSERT INTO dbo.COURTS (manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path)
                                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-                    $insStmt = sqlsrv_query($conn, $insSqlNoSlots, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status, $imgPathToSave]);
+                    $insert_court_query = sqlsrv_query($conn, $insSqlNoSlots, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status, $imgPathToSave]);
                 }
-                if ($insStmt === false) {
+                if ($insert_court_query === false) {
                     $insSqlFallback = "INSERT INTO dbo.COURTS (manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status)
                                        VALUES (?, ?, ?, ?, ?, ?, ?)";
-                    $insStmt = sqlsrv_query($conn, $insSqlFallback, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status]);
+                    $insert_court_query = sqlsrv_query($conn, $insSqlFallback, [$activeManagerId, $courtName, $location, $surface, $rate, $maxSlots, $status]);
                 }
 
-                if ($insStmt === false) {
+                if ($insert_court_query === false) {
                     $feedbackMsg  = 'Could not create court: ' . print_r(sqlsrv_errors(), true);
                     $feedbackType = 'danger';
                 } else {
@@ -256,15 +258,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                 $feedbackType = 'warning';
             } else {
                 if ($hasNewImg) {
-                    $uStmt = sqlsrv_query(
+                    $update_court_query = sqlsrv_query(
                         $conn,
                         "UPDATE dbo.COURTS
                          SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, court_image_path = ?, available_slots = ?
                          WHERE court_id = ?",
                         [$courtName, $location, $surface, $rate, $maxSlots, $status, $newImgPath, $availableSlots, $courtId]
                     );
-                    if ($uStmt === false) {
-                        $uStmt = sqlsrv_query(
+                    if ($update_court_query === false) {
+                        $update_court_query = sqlsrv_query(
                             $conn,
                             "UPDATE dbo.COURTS
                              SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, court_image_path = ?
@@ -273,15 +275,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                         );
                     }
                 } else {
-                    $uStmt = sqlsrv_query(
+                    $update_court_query = sqlsrv_query(
                         $conn,
                         "UPDATE dbo.COURTS
                          SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?, available_slots = ?
                          WHERE court_id = ?",
                         [$courtName, $location, $surface, $rate, $maxSlots, $status, $availableSlots, $courtId]
                     );
-                    if ($uStmt === false) {
-                        $uStmt = sqlsrv_query(
+                    if ($update_court_query === false) {
+                        $update_court_query = sqlsrv_query(
                             $conn,
                             "UPDATE dbo.COURTS
                              SET court_name = ?, venue_location = ?, surface_type = ?, court_rate = ?, max_slots = ?, status = ?
@@ -291,7 +293,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                     }
                 }
 
-                if ($uStmt === false) {
+                if ($update_court_query === false) {
                     $feedbackMsg  = 'Could not update court: ' . print_r(sqlsrv_errors(), true);
                     $feedbackType = 'danger';
                 } else {
@@ -304,8 +306,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         $courtId   = isset($_POST['court_id']) ? (int) $_POST['court_id'] : 0;
         $newStatus = trim($_POST['new_status'] ?? 'Available');
         if ($courtId > 0 && in_array($newStatus, ['Available', 'Maintenance'], true)) {
-            $tStmt = sqlsrv_query($conn, "UPDATE dbo.COURTS SET status = ? WHERE court_id = ?", [$newStatus, $courtId]);
-            if ($tStmt !== false) {
+            $toggle_court_query = sqlsrv_query($conn, "UPDATE dbo.COURTS SET status = ? WHERE court_id = ?", [$newStatus, $courtId]);
+            if ($toggle_court_query !== false) {
                 $feedbackMsg  = 'Court status updated to ' . $newStatus . '.';
                 $feedbackType = 'info';
             }
@@ -313,11 +315,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     } elseif ($action === 'delete_court') {
         $courtId = isset($_POST['court_id']) ? (int) $_POST['court_id'] : 0;
         if ($courtId > 0) {
-            sqlsrv_query($conn, "DELETE FROM dbo.COURT_BOOKINGS WHERE court_id = ?", [$courtId]);
-            sqlsrv_query($conn, "DELETE FROM dbo.COURT_BLOCKOUTS WHERE court_id = ?", [$courtId]);
-            sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_SESSIONS SET court_id = NULL WHERE court_id = ?", [$courtId]);
-            $dStmt = sqlsrv_query($conn, "DELETE FROM dbo.COURTS WHERE court_id = ?", [$courtId]);
-            if ($dStmt === false) {
+            $delete_bookings_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BOOKINGS WHERE court_id = ?", [$courtId]);
+            $delete_blockouts_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BLOCKOUTS WHERE court_id = ?", [$courtId]);
+            $clear_openplay_court_query = sqlsrv_query($conn, "UPDATE dbo.OPEN_PLAY_SESSIONS SET court_id = NULL WHERE court_id = ?", [$courtId]);
+            $delete_court_query = sqlsrv_query($conn, "DELETE FROM dbo.COURTS WHERE court_id = ?", [$courtId]);
+            if ($delete_court_query === false) {
                 $feedbackMsg  = 'Could not delete court: ' . print_r(sqlsrv_errors(), true);
                 $feedbackType = 'danger';
             } else {
@@ -325,7 +327,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
                 $feedbackType = 'info';
             }
         }
-    } elseif ($action === 'add_blockout') {
+    }
+    // Block Windows
+    elseif ($action === 'add_blockout') {
         $courtIdRaw = trim($_POST['block_court_id'] ?? '');
         $courtId    = ($courtIdRaw === '' || $courtIdRaw === 'all') ? null : (int) $courtIdRaw;
         $blockDate  = trim($_POST['block_date'] ?? '');
@@ -339,12 +343,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
             $feedbackMsg  = 'Please choose a valid time window from the court’s available hours.';
             $feedbackType = 'warning';
         } else {
-            $bStmt = sqlsrv_query(
+            $insert_blockout_query = sqlsrv_query(
                 $conn,
                 "INSERT INTO dbo.COURT_BLOCKOUTS (court_id, created_by, block_date, time_window, reason) VALUES (?, ?, ?, ?, ?)",
                 [$courtId, $activeManagerId, $blockDate, $timeWindow, $reason]
             );
-            if ($bStmt === false) {
+            if ($insert_blockout_query === false) {
                 $feedbackMsg  = 'Could not add blockout: ' . print_r(sqlsrv_errors(), true);
                 $feedbackType = 'danger';
             } else {
@@ -355,11 +359,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     } elseif ($action === 'delete_blockout') {
         $blockId = isset($_POST['block_id']) ? (int) $_POST['block_id'] : 0;
         if ($blockId > 0) {
-            sqlsrv_query($conn, "DELETE FROM dbo.COURT_BLOCKOUTS WHERE block_id = ?", [$blockId]);
+            $delete_blockout_query = sqlsrv_query($conn, "DELETE FROM dbo.COURT_BLOCKOUTS WHERE block_id = ?", [$blockId]);
             $feedbackMsg  = 'Blockout removed.';
             $feedbackType = 'info';
         }
-    } elseif ($action === 'create_openplay') {
+    }
+    // Create Open Plays
+    elseif ($action === 'create_openplay') {
         $title       = trim($_POST['title'] ?? '');
         $courtIdRaw  = trim($_POST['court_id'] ?? '');
         $courtId     = ($courtIdRaw !== '' && (int) $courtIdRaw > 0) ? (int) $courtIdRaw : null;
@@ -374,13 +380,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
             $feedbackMsg  = 'Please fill in session title, date, time slot, and venue/court label.';
             $feedbackType = 'warning';
         } else {
-            $opStmt = sqlsrv_query(
+            $insert_openplay_query = sqlsrv_query(
                 $conn,
                 "INSERT INTO dbo.OPEN_PLAY_SESSIONS (manager_id, court_id, title, session_date, time_slot, venue_court_label, total_slots, status)
                  VALUES (?, ?, ?, ?, ?, ?, ?, 'Open')",
                 [$activeManagerId, $courtId, $title, $sessionDate, $timeSlot, $venueLabel, $totalSlots]
             );
-            if ($opStmt === false) {
+            if ($insert_openplay_query === false) {
                 $feedbackMsg  = 'Could not create open play session: ' . print_r(sqlsrv_errors(), true);
                 $feedbackType = 'danger';
             } else {
@@ -399,25 +405,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
         if ($totalSlots > 4) { $totalSlots = 4; }
 
         if ($sessionId > 0 && $title !== '' && $sessionDate !== '' && $timeSlot !== '' && $venueLabel !== '') {
-            $cntStmt = sqlsrv_query(
+            $used_slots_query = sqlsrv_query(
                 $conn,
                 "SELECT COALESCE(SUM(slots_reserved), 0) AS used_slots
                  FROM dbo.OPEN_PLAY_REGISTRATIONS
                  WHERE session_id = ? AND status = 'Joined'",
                 [$sessionId]
             );
-            $cntRow = ($cntStmt !== false) ? sqlsrv_fetch_array($cntStmt, SQLSRV_FETCH_ASSOC) : null;
+            $cntRow = ($used_slots_query !== false) ? sqlsrv_fetch_array($used_slots_query, SQLSRV_FETCH_ASSOC) : null;
             $usedSlots = is_array($cntRow) ? (int) ($cntRow['used_slots'] ?? 0) : 0;
             $newStatus = ($usedSlots >= $totalSlots) ? 'Full' : 'Open';
 
-            $eStmt = sqlsrv_query(
+            $update_openplay_query = sqlsrv_query(
                 $conn,
                 "UPDATE dbo.OPEN_PLAY_SESSIONS
                  SET title = ?, session_date = ?, time_slot = ?, venue_court_label = ?, total_slots = ?, status = ?
                  WHERE session_id = ?",
                 [$title, $sessionDate, $timeSlot, $venueLabel, $totalSlots, $newStatus, $sessionId]
             );
-            if ($eStmt !== false) {
+            if ($update_openplay_query !== false) {
                 $feedbackMsg  = 'Open play session updated.';
                 $feedbackType = 'success';
             } else {
@@ -428,9 +434,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
     } elseif ($action === 'delete_openplay') {
         $sessionId = isset($_POST['session_id']) ? (int) $_POST['session_id'] : 0;
         if ($sessionId > 0) {
-            sqlsrv_query($conn, "DELETE FROM dbo.OPEN_PLAY_REGISTRATIONS WHERE session_id = ?", [$sessionId]);
-            $delStmt = sqlsrv_query($conn, "DELETE FROM dbo.OPEN_PLAY_SESSIONS WHERE session_id = ?", [$sessionId]);
-            if ($delStmt !== false) {
+            $delete_regs_query = sqlsrv_query($conn, "DELETE FROM dbo.OPEN_PLAY_REGISTRATIONS WHERE session_id = ?", [$sessionId]);
+            $delete_openplay_query = sqlsrv_query($conn, "DELETE FROM dbo.OPEN_PLAY_SESSIONS WHERE session_id = ?", [$sessionId]);
+            if ($delete_openplay_query !== false) {
                 $feedbackMsg  = 'Open play session deleted.';
                 $feedbackType = 'info';
             }
@@ -440,12 +446,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mgr_action'])) {
 
 // Refresh courts & manager courts after any $_POST action
 $courts = [];
-$cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
-if ($cStmt === false) {
-    $cStmt = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
+$courts_refresh_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots FROM dbo.COURTS ORDER BY court_id ASC");
+if ($courts_refresh_query === false) {
+    $courts_refresh_query = sqlsrv_query($conn, "SELECT court_id, manager_id, court_name, venue_location, surface_type, court_rate, max_slots, status FROM dbo.COURTS ORDER BY court_id ASC");
 }
-if ($cStmt !== false) {
-    while ($row = sqlsrv_fetch_array($cStmt, SQLSRV_FETCH_ASSOC)) {
+if ($courts_refresh_query !== false) {
+    while ($row = sqlsrv_fetch_array($courts_refresh_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) { continue; }
         $rawAvailSlots = trim((string) ($row['available_slots'] ?? ''));
         $slotCleanList = [];
@@ -501,9 +507,9 @@ $bSql = "SELECT b.booking_id, b.court_id, b.booking_date, b.time_slot, b.slots_b
          INNER JOIN dbo.USERS u ON b.player_id = u.user_id
          WHERE b.status <> 'Cancelled'
          ORDER BY b.booking_date ASC, b.booking_id ASC";
-$bStmt = sqlsrv_query($conn, $bSql);
-if ($bStmt !== false) {
-    while ($row = sqlsrv_fetch_array($bStmt, SQLSRV_FETCH_ASSOC)) {
+$bookings_query = sqlsrv_query($conn, $bSql);
+if ($bookings_query !== false) {
+    while ($row = sqlsrv_fetch_array($bookings_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) { continue; }
         $cid = (int) ($row['court_id'] ?? 0);
         $bDate = ($row['booking_date'] instanceof DateTimeInterface)
@@ -530,9 +536,9 @@ $blkSql = "SELECT bl.block_id, bl.court_id, bl.block_date, bl.time_window, bl.re
            FROM dbo.COURT_BLOCKOUTS bl
            LEFT JOIN dbo.COURTS c ON bl.court_id = c.court_id
            ORDER BY bl.block_date ASC, bl.block_id DESC";
-$blkStmt = sqlsrv_query($conn, $blkSql);
-if ($blkStmt !== false) {
-    while ($row = sqlsrv_fetch_array($blkStmt, SQLSRV_FETCH_ASSOC)) {
+$blockouts_query = sqlsrv_query($conn, $blkSql);
+if ($blockouts_query !== false) {
+    while ($row = sqlsrv_fetch_array($blockouts_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) { continue; }
         $blDate = ($row['block_date'] instanceof DateTimeInterface)
             ? $row['block_date']->format('Y-m-d')
@@ -554,9 +560,9 @@ $opSql = "SELECT s.session_id, s.manager_id, s.court_id, s.title, s.session_date
           FROM dbo.OPEN_PLAY_SESSIONS s
           LEFT JOIN dbo.USERS u ON s.manager_id = u.user_id
           ORDER BY s.session_date ASC, s.session_id DESC";
-$opStmt = sqlsrv_query($conn, $opSql);
-if ($opStmt !== false) {
-    while ($row = sqlsrv_fetch_array($opStmt, SQLSRV_FETCH_ASSOC)) {
+$openplays_query = sqlsrv_query($conn, $opSql);
+if ($openplays_query !== false) {
+    while ($row = sqlsrv_fetch_array($openplays_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) { continue; }
         $sid = (int) ($row['session_id'] ?? 0);
         $sDateRaw = ($row['session_date'] instanceof DateTimeInterface)
@@ -567,7 +573,7 @@ if ($opStmt !== false) {
         $joinedList = [];
         $usedSlots = 0;
 
-        $rStmt = sqlsrv_query(
+        $session_players_query = sqlsrv_query(
             $conn,
             "SELECT r.slots_reserved, u.full_name
              FROM dbo.OPEN_PLAY_REGISTRATIONS r
@@ -576,8 +582,8 @@ if ($opStmt !== false) {
              ORDER BY r.reg_id ASC",
             [$sid]
         );
-        if ($rStmt !== false) {
-            while ($rRow = sqlsrv_fetch_array($rStmt, SQLSRV_FETCH_ASSOC)) {
+        if ($session_players_query !== false) {
+            while ($rRow = sqlsrv_fetch_array($session_players_query, SQLSRV_FETCH_ASSOC)) {
                 if (!is_array($rRow)) { continue; }
                 $sl = max(1, min(4, (int) ($rRow['slots_reserved'] ?? 1)));
                 $usedSlots += $sl;
@@ -671,7 +677,7 @@ if ($opStmt !== false) {
             </div>
         <?php endif; ?>
 
-        <!-- 1. Court Rentals & Bookings -->
+        <!-- Create Court -->
         <section class="card border-0 shadow-sm mb-5">
             <div class="card-body p-4">
                 <h2 class="h5 fw-bold mb-3">Court Rentals &amp; Bookings</h2>
@@ -853,7 +859,7 @@ if ($opStmt !== false) {
             </div>
         </section>
 
-        <!-- 2. Open Play Sessions -->
+        <!-- Create Open Plays -->
         <section class="card border-0 shadow-sm mb-5">
             <div class="card-body p-4">
                 <h2 class="h5 fw-bold mb-3">Open Play Sessions</h2>
@@ -975,7 +981,7 @@ if ($opStmt !== false) {
             </div>
         </section>
 
-        <!-- 3. Block Out Unavailable Hours -->
+        <!-- Block Windows -->
         <section class="card border-0 shadow-sm">
             <div class="card-body p-4">
                 <h2 class="h5 fw-bold mb-3">Block Out Unavailable Hours</h2>

@@ -30,8 +30,8 @@ $statusMsg    = ''; // holds the status message to be displayed to the user afte
 $statusType   = 'info'; // shows if the status message is a success, warning, or error message
 
 if ($postedUserId <= 0 && $playerEmail !== '') {
-    $uStmt = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, skill_level FROM dbo.USERS WHERE email = ?", [$playerEmail]);
-    $uRow  = ($uStmt !== false) ? sqlsrv_fetch_array($uStmt, SQLSRV_FETCH_ASSOC) : null;
+    $user_query = sqlsrv_query($conn, "SELECT TOP 1 user_id, full_name, skill_level FROM dbo.USERS WHERE email = ?", [$playerEmail]);
+    $uRow  = ($user_query !== false) ? sqlsrv_fetch_array($user_query, SQLSRV_FETCH_ASSOC) : null;
     if (is_array($uRow)) {
         $postedUserId = (int) ($uRow['user_id'] ?? 0);
         if (trim($_POST['fullname'] ?? '') === '' && !empty($uRow['full_name'])) {
@@ -64,12 +64,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
         $statusMsg  = 'You can reserve between 1 and 4 slots per court booking.';
         $statusType = 'warning';
     } else {
-        $cStmt = sqlsrv_query(
+        $court_query = sqlsrv_query(
             $conn,
             "SELECT court_id, court_name, venue_location, court_rate, max_slots, status FROM dbo.COURTS WHERE court_id = ?",
             [$courtId]
         );
-        $cRow = ($cStmt !== false) ? sqlsrv_fetch_array($cStmt, SQLSRV_FETCH_ASSOC) : null;
+        $cRow = ($court_query !== false) ? sqlsrv_fetch_array($court_query, SQLSRV_FETCH_ASSOC) : null;
 
         if (!is_array($cRow)) {
             $statusMsg  = 'Selected court was not found.';
@@ -87,7 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
                 $slotEnNorm   = strtolower(trim(str_replace(["-", "—"], '–', $timeSlot)));
 
                 // Check blockouts on this court/date
-                $blkStmt = sqlsrv_query(
+                $blockout_query = sqlsrv_query(
                     $conn,
                     "SELECT TOP 1 block_id, reason FROM dbo.COURT_BLOCKOUTS
                      WHERE (court_id IS NULL OR court_id = ?)
@@ -98,14 +98,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
                        )",
                     [$courtId, $bookingDate, strtolower(trim($timeSlot)), $slotDashNorm, $slotEnNorm]
                 );
-                $blkRow = ($blkStmt !== false) ? sqlsrv_fetch_array($blkStmt, SQLSRV_FETCH_ASSOC) : null;
+                $blkRow = ($blockout_query !== false) ? sqlsrv_fetch_array($blockout_query, SQLSRV_FETCH_ASSOC) : null;
 
                 if (is_array($blkRow)) {
                     $statusMsg  = 'Court is blocked during that date/time (' . (string) ($blkRow['reason'] ?? 'Maintenance/Holiday') . '). Please choose another available time slot.';
                     $statusType = 'warning';
                 } else {
                     // Check remaining slots on this court/date/slot
-                    $usedStmt = sqlsrv_query(
+                    $used_slots_query = sqlsrv_query(
                         $conn,
                         "SELECT COALESCE(SUM(slots_booked), 0) AS used_slots
                          FROM dbo.COURT_BOOKINGS
@@ -115,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
                            AND status = 'Confirmed'",
                         [$courtId, $bookingDate, strtolower(trim($timeSlot)), $slotDashNorm, $slotEnNorm]
                     );
-                    $usedRow  = ($usedStmt !== false) ? sqlsrv_fetch_array($usedStmt, SQLSRV_FETCH_ASSOC) : null;
+                    $usedRow  = ($used_slots_query !== false) ? sqlsrv_fetch_array($used_slots_query, SQLSRV_FETCH_ASSOC) : null;
                     $usedNow  = is_array($usedRow) ? (int) ($usedRow['used_slots'] ?? 0) : 0;
                     $remSlots = max(0, $maxSlots - $usedNow);
 
@@ -130,9 +130,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['book_court'])) {
 
                         $insSql = "INSERT INTO dbo.COURT_BOOKINGS (court_id, player_id, booking_date, time_slot, slots_booked, booking_purpose, amount, status)
                                    VALUES (?, ?, ?, ?, ?, 'private', ?, 'Confirmed')";
-                        $insStmt = sqlsrv_query($conn, $insSql, [$courtId, $postedUserId, $bookingDate, $timeSlot, $slotsBooked, $totalAmount]);
+                        $insert_booking_query = sqlsrv_query($conn, $insSql, [$courtId, $postedUserId, $bookingDate, $timeSlot, $slotsBooked, $totalAmount]);
 
-                        if ($insStmt === false) {
+                        if ($insert_booking_query === false) {
                             $statusMsg  = 'Could not save court reservation: ' . print_r(sqlsrv_errors(), true);
                             $statusType = 'danger';
                         } else {
@@ -155,33 +155,33 @@ $hasSlotsCol  = true;
 $qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path, available_slots
             FROM dbo.COURTS
             ORDER BY court_id DESC";
-$stCourts = sqlsrv_query($conn, $qCourts);
-if ($stCourts === false) {
+$courts_query = sqlsrv_query($conn, $qCourts);
+if ($courts_query === false) {
     $hasSlotsCol = false;
     $qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status, court_image_path
                 FROM dbo.COURTS
                 ORDER BY court_id DESC";
-    $stCourts = sqlsrv_query($conn, $qCourts);
+    $courts_query = sqlsrv_query($conn, $qCourts);
 }
-if ($stCourts === false) {
+if ($courts_query === false) {
     $hasPhotoCol = false;
     $hasSlotsCol = true;
     $qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status, available_slots
                 FROM dbo.COURTS
                 ORDER BY court_id DESC";
-    $stCourts = sqlsrv_query($conn, $qCourts);
+    $courts_query = sqlsrv_query($conn, $qCourts);
 }
-if ($stCourts === false) {
+if ($courts_query === false) {
     $hasPhotoCol = false;
     $hasSlotsCol = false;
     $qCourts = "SELECT court_id, court_name, venue_location, surface_type, court_rate, max_slots, status
                 FROM dbo.COURTS
                 ORDER BY court_id DESC";
-    $stCourts = sqlsrv_query($conn, $qCourts);
+    $courts_query = sqlsrv_query($conn, $qCourts);
 }
 
-if ($stCourts !== false) {
-    while ($c = sqlsrv_fetch_array($stCourts, SQLSRV_FETCH_ASSOC)) {
+if ($courts_query !== false) {
+    while ($c = sqlsrv_fetch_array($courts_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($c)) {
             continue;
         }
@@ -244,7 +244,7 @@ foreach ($filteredCourts as $fc) {
     $blockedLabels = [];
     $bookedLabels  = [];
 
-    $bkQ = sqlsrv_query(
+    $booked_slots_query = sqlsrv_query(
         $conn,
         "SELECT time_slot, COALESCE(SUM(slots_booked), 0) AS used_slots
          FROM dbo.COURT_BOOKINGS
@@ -254,8 +254,8 @@ foreach ($filteredCourts as $fc) {
          GROUP BY time_slot",
         [$fcId, $fcDate]
     );
-    if ($bkQ !== false) {
-        while ($bkRow = sqlsrv_fetch_array($bkQ, SQLSRV_FETCH_ASSOC)) {
+    if ($booked_slots_query !== false) {
+        while ($bkRow = sqlsrv_fetch_array($booked_slots_query, SQLSRV_FETCH_ASSOC)) {
             if (!is_array($bkRow)) {
                 continue;
             }
@@ -276,7 +276,7 @@ foreach ($filteredCourts as $fc) {
         }
     }
 
-    $blQ = sqlsrv_query(
+    $blockouts_query = sqlsrv_query(
         $conn,
         "SELECT time_window, reason
          FROM dbo.COURT_BLOCKOUTS
@@ -284,8 +284,8 @@ foreach ($filteredCourts as $fc) {
            AND CONVERT(date, block_date) = CONVERT(date, ?)",
         [$fcId, $fcDate]
     );
-    if ($blQ !== false) {
-        while ($blRow = sqlsrv_fetch_array($blQ, SQLSRV_FETCH_ASSOC)) {
+    if ($blockouts_query !== false) {
+        while ($blRow = sqlsrv_fetch_array($blockouts_query, SQLSRV_FETCH_ASSOC)) {
             if (!is_array($blRow)) {
                 continue;
             }

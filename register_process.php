@@ -65,18 +65,18 @@ $defaultIdPath = 'uploads/default_id.png';
 
 $createdUserId = null;
 if (empty($errors)) {
-    $checkSql = "SELECT TOP 1 user_id FROM dbo.USERS WHERE email = ?";
-    $checkStmt = sqlsrv_query($conn, $checkSql, [$email]);
-    if ($checkStmt === false) {
+    $check_sql = "SELECT TOP 1 user_id FROM dbo.USERS WHERE email = ?";
+    $check_query = sqlsrv_query($conn, $check_sql, [$email]);
+    if ($check_query === false) {
         $errors[] = "Database error checking email: " . print_r(sqlsrv_errors(), true);
-    } elseif (sqlsrv_fetch_array($checkStmt, SQLSRV_FETCH_ASSOC)) {
+    } elseif (sqlsrv_fetch_array($check_query, SQLSRV_FETCH_ASSOC)) {
         $errors[] = "An account with that email already exists.";
     } else {
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
-        $insertSql = "INSERT INTO dbo.USERS (email, password_hash, role, full_name, gender, mobile, skill_level, ranking_points, id_upload_path)
-                      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?);
-                      SELECT SCOPE_IDENTITY() AS new_id;";
-        $insertStmt = sqlsrv_query($conn, $insertSql, [
+        $insert_sql = "INSERT INTO dbo.USERS (email, password_hash, role, full_name, gender, mobile, skill_level, ranking_points, id_upload_path)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?);
+                       SELECT SCOPE_IDENTITY() AS new_id;";
+        $insert_query = sqlsrv_query($conn, $insert_sql, [
             $email,
             $passwordHash,
             $role,
@@ -87,11 +87,11 @@ if (empty($errors)) {
             $defaultIdPath
         ]);
 
-        if ($insertStmt === false) {
+        if ($insert_query === false) {
             $errors[] = "Could not create account: " . print_r(sqlsrv_errors(), true);
         } else {
-            sqlsrv_next_result($insertStmt);
-            $idRow = sqlsrv_fetch_array($insertStmt, SQLSRV_FETCH_ASSOC);
+            sqlsrv_next_result($insert_query);
+            $idRow = sqlsrv_fetch_array($insert_query, SQLSRV_FETCH_ASSOC);
             $createdUserId = isset($idRow['new_id']) ? (int) $idRow['new_id'] : null;
         }
     }

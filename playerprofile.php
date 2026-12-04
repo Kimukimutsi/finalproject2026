@@ -80,9 +80,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
     // Preserve existing id_upload_path if no new image is uploaded
     $currentIdPath = $profile['id_upload_path'];
     if ($targetUserId > 0) {
-        $curStmt = sqlsrv_query($conn, "SELECT TOP 1 id_upload_path FROM dbo.USERS WHERE user_id = ?", [$targetUserId]);
-        if ($curStmt !== false) {
-            $curRow = sqlsrv_fetch_array($curStmt, SQLSRV_FETCH_ASSOC);
+        $current_id_query = sqlsrv_query($conn, "SELECT TOP 1 id_upload_path FROM dbo.USERS WHERE user_id = ?", [$targetUserId]);
+        if ($current_id_query !== false) {
+            $curRow = sqlsrv_fetch_array($current_id_query, SQLSRV_FETCH_ASSOC);
             if ($curRow && !empty($curRow['id_upload_path'])) {
                 $currentIdPath = (string) $curRow['id_upload_path'];
             }
@@ -142,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
                        skill_level = ?,
                        id_upload_path = ?
                    WHERE user_id = ?";
-        $updParams = [
+        $update_profile_query = sqlsrv_query($conn, $updSql, [
             $fullName,
             $email,
             $gender,
@@ -153,9 +153,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
             $skillLevel,
             $newIdPathToSave,
             $targetUserId
-        ];
-        $updStmt = sqlsrv_query($conn, $updSql, $updParams);
-        if ($updStmt === false) {
+        ]);
+        if ($update_profile_query === false) {
             $saveErrors[] = "Could not update profile: " . print_r(sqlsrv_errors(), true);
         } else {
             $saveSuccess  = "Profile details updated in DLSU2.";
@@ -169,9 +168,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
 if ($postedUserId > 0) {
     $qSql = "SELECT TOP 1 user_id, email, full_name, gender, mobile, birthdate, country, city, skill_level, ranking_points, id_upload_path
              FROM dbo.USERS WHERE user_id = ?";
-    $qStmt = sqlsrv_query($conn, $qSql, [$postedUserId]);
-    if ($qStmt !== false) {
-        $row = sqlsrv_fetch_array($qStmt, SQLSRV_FETCH_ASSOC);
+    $profile_query = sqlsrv_query($conn, $qSql, [$postedUserId]);
+    if ($profile_query !== false) {
+        $row = sqlsrv_fetch_array($profile_query, SQLSRV_FETCH_ASSOC);
         if ($row) {
             $bdayFormatted = '';
             if ($row['birthdate'] instanceof DateTimeInterface) {

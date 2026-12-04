@@ -26,28 +26,44 @@ $matches     = [];
 $totalWins   = 0;
 $totalLosses = 0;
 
-$sql = "SELECT match_id, player_id, opponent_or_court, match_date, result_summary, points_delta, receipt_ref
-        FROM dbo.MATCH_HISTORY";
-$params = [];
 if ($postedUserId > 0) {
-    $sql .= " WHERE player_id = ?";
-    $params[] = $postedUserId;
-}
-$sql .= " ORDER BY match_date DESC, match_id DESC";
-
-$stmt = sqlsrv_query($conn, $sql, $params);
-if ($stmt === false) {
-    $sqlNoReceipt = "SELECT match_id, player_id, opponent_or_court, match_date, result_summary, points_delta
-                     FROM dbo.MATCH_HISTORY";
-    if ($postedUserId > 0) {
-        $sqlNoReceipt .= " WHERE player_id = ?";
+    $match_history_query = sqlsrv_query(
+        $conn,
+        "SELECT match_id, player_id, opponent_or_court, match_date, result_summary, points_delta, receipt_ref
+         FROM dbo.MATCH_HISTORY
+         WHERE player_id = ?
+         ORDER BY match_date DESC, match_id DESC",
+        [$postedUserId]
+    );
+    if ($match_history_query === false) {
+        $match_history_query = sqlsrv_query(
+            $conn,
+            "SELECT match_id, player_id, opponent_or_court, match_date, result_summary, points_delta
+             FROM dbo.MATCH_HISTORY
+             WHERE player_id = ?
+             ORDER BY match_date DESC, match_id DESC",
+            [$postedUserId]
+        );
     }
-    $sqlNoReceipt .= " ORDER BY match_date DESC, match_id DESC";
-    $stmt = sqlsrv_query($conn, $sqlNoReceipt, $params);
+} else {
+    $match_history_query = sqlsrv_query(
+        $conn,
+        "SELECT match_id, player_id, opponent_or_court, match_date, result_summary, points_delta, receipt_ref
+         FROM dbo.MATCH_HISTORY
+         ORDER BY match_date DESC, match_id DESC"
+    );
+    if ($match_history_query === false) {
+        $match_history_query = sqlsrv_query(
+            $conn,
+            "SELECT match_id, player_id, opponent_or_court, match_date, result_summary, points_delta
+             FROM dbo.MATCH_HISTORY
+             ORDER BY match_date DESC, match_id DESC"
+        );
+    }
 }
 
-if ($stmt !== false) {
-    while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
+if ($match_history_query !== false) {
+    while ($row = sqlsrv_fetch_array($match_history_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) {
             continue;
         }

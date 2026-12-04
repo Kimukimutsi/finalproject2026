@@ -38,9 +38,9 @@ if ($postedUserId <= 0) {
                 FROM dbo.USERS
                 WHERE role = 'venue_owner'
                 ORDER BY user_id ASC";
-    $defStmt = sqlsrv_query($conn, $defSql);
-    if ($defStmt !== false) {
-        $defRow = sqlsrv_fetch_array($defStmt, SQLSRV_FETCH_ASSOC);
+    $default_manager_query = sqlsrv_query($conn, $defSql);
+    if ($default_manager_query !== false) {
+        $defRow = sqlsrv_fetch_array($default_manager_query, SQLSRV_FETCH_ASSOC);
         if (is_array($defRow)) {
             $postedUserId = (int) ($defRow['user_id'] ?? 0);
             $bdayFmt = '';
@@ -108,9 +108,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
     // Preserve existing id_upload_path if no new image is uploaded
     $currentIdPath = $profile['id_upload_path'];
     if ($targetUserId > 0) {
-        $curStmt = sqlsrv_query($conn, "SELECT TOP 1 id_upload_path FROM dbo.USERS WHERE user_id = ?", [$targetUserId]);
-        if ($curStmt !== false) {
-            $curRow = sqlsrv_fetch_array($curStmt, SQLSRV_FETCH_ASSOC);
+        $current_id_query = sqlsrv_query($conn, "SELECT TOP 1 id_upload_path FROM dbo.USERS WHERE user_id = ?", [$targetUserId]);
+        if ($current_id_query !== false) {
+            $curRow = sqlsrv_fetch_array($current_id_query, SQLSRV_FETCH_ASSOC);
             if (is_array($curRow) && !empty($curRow['id_upload_path'])) {
                 $currentIdPath = (string) $curRow['id_upload_path'];
             }
@@ -169,7 +169,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
                        city = ?,
                        id_upload_path = ?
                    WHERE user_id = ?";
-        $updParams = [
+        $update_profile_query = sqlsrv_query($conn, $updSql, [
             $fullName,
             $email,
             $gender,
@@ -179,9 +179,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
             $city !== '' ? $city : null,
             $newIdPathToSave,
             $targetUserId
-        ];
-        $updStmt = sqlsrv_query($conn, $updSql, $updParams);
-        if ($updStmt === false) {
+        ]);
+        if ($update_profile_query === false) {
             $saveErrors[] = "Could not update profile: " . print_r(sqlsrv_errors(), true);
         } else {
             $saveSuccess  = "Manager profile details updated in DLSU2.";
@@ -195,9 +194,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
 if ($postedUserId > 0) {
     $qSql = "SELECT TOP 1 user_id, email, full_name, role, gender, mobile, birthdate, country, city, id_upload_path
              FROM dbo.USERS WHERE user_id = ?";
-    $qStmt = sqlsrv_query($conn, $qSql, [$postedUserId]);
-    if ($qStmt !== false) {
-        $row = sqlsrv_fetch_array($qStmt, SQLSRV_FETCH_ASSOC);
+    $profile_query = sqlsrv_query($conn, $qSql, [$postedUserId]);
+    if ($profile_query !== false) {
+        $row = sqlsrv_fetch_array($profile_query, SQLSRV_FETCH_ASSOC);
         if (is_array($row)) {
             $bdayFormatted = '';
             if (($row['birthdate'] ?? null) instanceof DateTimeInterface) {

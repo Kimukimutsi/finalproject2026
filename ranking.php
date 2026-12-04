@@ -29,12 +29,12 @@ $rSql = "SELECT u.user_id, u.full_name, u.email, u.skill_level, u.ranking_points
          WHERE u.role = 'player'
          GROUP BY u.user_id, u.full_name, u.email, u.skill_level, u.ranking_points
          ORDER BY u.ranking_points DESC, u.full_name ASC";
-$rStmt = sqlsrv_query($conn, $rSql);
+$rankings_query = sqlsrv_query($conn, $rSql);
 
 $position = 1;
 $currentUserRow = null;
-if ($rStmt !== false) {
-    while ($row = sqlsrv_fetch_array($rStmt, SQLSRV_FETCH_ASSOC)) {
+if ($rankings_query !== false) {
+    while ($row = sqlsrv_fetch_array($rankings_query, SQLSRV_FETCH_ASSOC)) {
         if (!is_array($row)) {
             continue;
         }
